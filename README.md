@@ -95,7 +95,7 @@ Safe Chain blocks known malware and, by default, package versions published less
 One-time setup (repository secrets):
 
 1. **Convex:** in the Convex dashboard, open the project's production deployment → Settings → generate a **Production Deploy Key**, then run `gh secret set CONVEX_DEPLOY_KEY`.
-2. **Vercel:** create a token at https://vercel.com/account/tokens scoped to the project's team, then run `gh secret set VERCEL_TOKEN --repo konstibob/arbio-bhh26`. The Vercel project `arbio-bhh26` is configured in the `konstibobs-projects` team. Repository variables `VERCEL_PROJECT` and `VERCEL_SCOPE` select that project and team. Deployment runs through GitHub Actions; no separate Vercel Git build is needed.
+2. **Vercel:** create a token at https://vercel.com/account/tokens scoped to the project's team, then run `gh secret set VERCEL_TOKEN --repo konstibob/arbio-bhh26`. The Vercel project `arbio-bhh26` is configured in the `konstibobs-projects` team. Set repository variables `VERCEL_ORG_ID` to the team's ID and `VERCEL_PROJECT_ID` to the project's ID (both are available in Vercel settings or `.vercel/project.json` after linking locally). The workflow uses these IDs directly: adding `--scope` would require a user lookup that team-scoped tokens cannot perform. Deployment runs through GitHub Actions; no separate Vercel Git build is needed.
 
 The stable production URL is shown in the workflow run summary. Feature branches and pull requests run CI only; they do not update the live app.
 
