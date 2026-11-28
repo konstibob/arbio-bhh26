@@ -1,1 +1,34 @@
 @import "@my-better-t-app/ui/globals.css";
+
+/* Angelehnt an die Arbio-App: neutrales Grau, weiße Karten, Farbe nur für Zustände. */
+@theme {
+  --color-sa-bg: #f3f3f1;
+  --color-sa-card: #ffffff;
+  --color-sa-ink: #161616;
+  --color-sa-muted: #8a8a86;
+  --color-sa-line: #ebebe8;
+  --color-sa-chip: #e9e9e6;
+  --color-sa-green: #7cae6a;
+  --color-sa-green-soft: #e7f1df;
+  --color-sa-red: #e2665a;
+  --color-sa-red-soft: #fbe4e0;
+  --color-sa-amber: #d9a441;
+  --color-sa-amber-soft: #f8eed8;
+  --color-sa-grey: #c4c4bf;
+  --color-sa-accent: #d6e8a8;
+
+  --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+}
+
+body {
+  color: var(--color-sa-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Helvetica Neue", sans-serif;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  background:
+    radial-gradient(120% 80% at 50% 0%, #efeaf6 0%, transparent 55%),
+    radial-gradient(90% 70% at 15% 100%, #b9c9a8 0%, transparent 60%),
+    radial-gradient(80% 60% at 90% 100%, #cdd8c0 0%, transparent 60%),
+    #ecece9;
+  background-attachment: fixed;
+}

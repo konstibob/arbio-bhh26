@@ -9,7 +9,8 @@
     "serve": "vite preview",
     "start": "vite",
     "check-types": "vite build && tsc --noEmit",
-    "env:generate": "varlock codegen"
+    "env:generate": "varlock codegen",
+    "test": "bun test"
   },
   "dependencies": {
     "@my-better-t-app/backend": "workspace:*",
@@ -30,6 +31,7 @@
     "@my-better-t-app/config": "workspace:*",
     "@tanstack/react-router-devtools": "^1.167.3",
     "@tanstack/router-plugin": "^1.169.0",
+    "@types/bun": "^1.4.5",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
