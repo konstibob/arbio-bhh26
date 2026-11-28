@@ -36,15 +36,15 @@ jobs:
     env:
       CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_PROJECT: ${{ vars.VERCEL_PROJECT || 'arbio-bhh26' }}
-      VERCEL_SCOPE: ${{ vars.VERCEL_SCOPE }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
     steps:
-      - name: Check deploy secrets
+      - name: Check deployment configuration
         run: |
           missing=0
-          for name in CONVEX_DEPLOY_KEY VERCEL_TOKEN; do
+          for name in CONVEX_DEPLOY_KEY VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
             if [ -z "${!name}" ]; then
-              echo "::error::Repository secret $name is not set (see README, Deployment)"
+              echo "::error::Required deployment setting $name is not set (see README, Deployment)"
               missing=1
             fi
           done
@@ -71,11 +71,10 @@ jobs:
       - name: Deploy to Vercel
         id: vercel
         run: |
-          scope_args=()
-          if [ -n "$VERCEL_SCOPE" ]; then scope_args=(--scope "$VERCEL_SCOPE"); fi
+          # Explicit IDs avoid the user lookup performed by --scope. Team-scoped
+          # tokens can deploy this project without access to the user endpoint.
           bunx vercel@67.0.0 deploy --prebuilt --prod --yes --json \
-            --project "$VERCEL_PROJECT" \
-            --token "$VERCEL_TOKEN" "${scope_args[@]}" > "$RUNNER_TEMP/vercel-deployment.json"
+            --token "$VERCEL_TOKEN" > "$RUNNER_TEMP/vercel-deployment.json"
           url="$(jq -er '.deployment.productionUrl' "$RUNNER_TEMP/vercel-deployment.json")"
           echo "Deployed to $url"
           echo "url=$url" >> "$GITHUB_OUTPUT"
