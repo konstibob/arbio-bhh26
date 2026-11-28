@@ -65,8 +65,9 @@ async function inspect(ip: string, legacy: boolean): Promise<NearbySensor | unde
     fingerprint = identity.fingerprint;
   }
   if (!hardwareId || !/^[0-9a-f]{12}$/.test(hardwareId)) return;
+  const raw = "temperature_raw_c" in live ? live.temperature_raw_c : live.temperature_c;
   return { hardwareId, fingerprint, lanRssi: live.rssi_dbm,
-    lanTemperatureC: Number.isFinite(live.temperature_c) ? live.temperature_c : undefined,
+    lanTemperatureC: Number.isFinite(raw) ? raw : undefined,
     lanHumidityPct: Number.isFinite(live.humidity_pct) ? live.humidity_pct : undefined };
 }
 

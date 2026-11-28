@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include "cloud.h"
+#include "temperature_offset.h"
 #include <DHT.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
@@ -60,6 +61,8 @@ void readings() {
   String body;
   body.reserve(130);
   body = "{\"temperature_c\":";
+  body += isfinite(temperature) ? String(temperature + temperatureOffset(hardwareId()), 1) : String("null");
+  body += ",\"temperature_raw_c\":";
   body += isfinite(temperature) ? String(temperature, 1) : String("null");
   body += ",\"humidity_pct\":";
   body += isfinite(humidity) ? String(humidity, 1) : String("null");

@@ -156,3 +156,19 @@ test("LAN discovery upgrades a bench sensor in place and pairs only its own firm
   expect((await claim(secret)).status).toBe(404);
   expect((await t.fetch(path, {method: "POST", body: "{}"})).status).toBe(404);
 });
+
+test("the reference sensor offset applies once to LAN, detail, latest and apartment views", async () => {
+  const t = convexTest({ schema, modules });
+  const hardwareId = "aca704c1ed30";
+  const sensorId = await t.mutation(api.sensors.foundNearby, { hardwareId, lanTemperatureC: 27.5, lanHumidityPct: 48 });
+  const unit = await t.mutation(api.units.create, { name: "Kalibrierung", building: "Haus", city: "Berlin" });
+  await t.mutation(api.sensors.assign, { sensorId, unitExternalId: unit.externalId });
+  await t.run(async ctx => ctx.db.insert("sensorReadings", {
+    sensorId, unitExternalId: unit.externalId, receivedAt: 4, measuredAt: 4, temperatureC: 27.5, extra: {humidityPct: 48},
+  }));
+  const [card] = await t.query(api.sensors.list, {});
+  expect(card).toMatchObject({ lanTemperatureC: 22.5, lanHumidityPct: 48, latest: { temperatureC: 22.5 } });
+  expect((await t.query(api.sensors.readings, {sensorId}))[0]?.temperatureC).toBe(22.5);
+  expect((await t.query(api.sensors.byUnit, {since: 0}))[0]?.readings[0]?.temperatureC).toBe(22.5);
+  expect((await t.run(ctx => ctx.db.query("sensorReadings").first()))?.temperatureC).toBe(27.5);
+});

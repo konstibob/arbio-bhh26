@@ -3,6 +3,7 @@
  * seine Messungen per HTTP POST an die eigene URL (siehe `http.ts`).
  */
 import { v } from "convex/values";
+import { temperatureForDisplay } from "./lib/temperature";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
@@ -80,17 +81,18 @@ export const list = query({
   handler: async (ctx) => {
     const sensors = await ctx.db.query("sensors").order("desc").collect();
     return Promise.all(
-      sensors.map(async (sensor) => ({
-        ...sensor,
-        ingestKey: sensor.hardwareId ? undefined : sensor.ingestKey,
-        ingestUrl: sensor.hardwareId ? undefined : ingestUrl(sensor),
-        unit: sensor.unitExternalId ? await unitByExternalId(ctx, sensor.unitExternalId) : null,
-        latest: await ctx.db
-          .query("sensorReadings")
-          .withIndex("by_sensor_measured", (q) => q.eq("sensorId", sensor._id))
-          .order("desc")
-          .first(),
-      })),
+      sensors.map(async (sensor) => {
+        const latest = await ctx.db.query("sensorReadings")
+          .withIndex("by_sensor_measured", q => q.eq("sensorId", sensor._id)).order("desc").first();
+        return {
+          ...sensor,
+          lanTemperatureC: temperatureForDisplay(sensor.lanTemperatureC, sensor.hardwareId),
+          ingestKey: sensor.hardwareId ? undefined : sensor.ingestKey,
+          ingestUrl: sensor.hardwareId ? undefined : ingestUrl(sensor),
+          unit: sensor.unitExternalId ? await unitByExternalId(ctx, sensor.unitExternalId) : null,
+          latest: latest && { ...latest, temperatureC: temperatureForDisplay(latest.temperatureC, sensor.hardwareId) },
+        };
+      }),
     );
   },
 });
@@ -112,7 +114,7 @@ export const byUnit = query({
   args: { since: v.number(), unitExternalId: v.optional(v.string()) },
   handler: async (ctx, { since, unitExternalId }) => {
     const all = await ctx.db.query("sensors").collect();
-    const names = new Map(all.map((s) => [s._id, s.name]));
+    const devices = new Map(all.map((s) => [s._id, s]));
     const sensors = all.filter((s) => s.unitExternalId !== undefined && (!unitExternalId || s.unitExternalId === unitExternalId));
     const units = [...new Set(sensors.map((s) => s.unitExternalId!))];
     return Promise.all(
@@ -127,11 +129,11 @@ export const byUnit = query({
           sensors: sensors.filter((s) => s.unitExternalId === unit).map((s) => ({ _id: s._id, name: s.name, lastSeenAt: s.lastSeenAt })),
           readings: readings.map((r) => ({
             _id: r._id,
-            sensorName: names.get(r.sensorId) ?? "Gelöschtes Gerät",
+            sensorName: devices.get(r.sensorId)?.name ?? "Gelöschtes Gerät",
             measuredAt: r.measuredAt,
             receivedAt: r.receivedAt,
             internetOk: r.internetOk,
-            temperatureC: r.temperatureC,
+            temperatureC: temperatureForDisplay(r.temperatureC, devices.get(r.sensorId)?.hardwareId),
           })),
         };
       }),
@@ -141,12 +143,13 @@ export const byUnit = query({
 
 export const readings = query({
   args: { sensorId: v.id("sensors"), limit: v.optional(v.number()) },
-  handler: async (ctx, { sensorId, limit = 100 }) =>
-    ctx.db
-      .query("sensorReadings")
-      .withIndex("by_sensor_measured", (q) => q.eq("sensorId", sensorId))
-      .order("desc")
-      .take(Math.min(Math.max(1, limit), 500)),
+  handler: async (ctx, { sensorId, limit = 100 }) => {
+    const sensor = await ctx.db.get(sensorId);
+    const rows = await ctx.db.query("sensorReadings")
+      .withIndex("by_sensor_measured", q => q.eq("sensorId", sensorId))
+      .order("desc").take(Math.min(Math.max(1, limit), 500));
+    return rows.map(row => ({ ...row, temperatureC: temperatureForDisplay(row.temperatureC, sensor?.hardwareId) }));
+  },
 });
 
 export const remove = mutation({
