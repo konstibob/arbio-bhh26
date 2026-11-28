@@ -24,7 +24,7 @@
   },
   "type": "module",
   "scripts": {
-    "dev": "turbo run dev",
+    "dev": "bun scripts/sync-env.mjs && turbo run dev",
     "build": "turbo run build",
     "start": "bun run --cwd apps/web start",
     "serve": "bun run --cwd apps/web serve",
@@ -32,7 +32,6 @@
     "check-types": "turbo run check-types",
     "dev:web": "turbo run dev -F web --",
     "dev:server": "turbo run dev -F @my-better-t-app/backend --",
-    "dev:setup": "turbo run dev:setup -F @my-better-t-app/backend -- && bun run env:sync",
     "seed": "bun scripts/seed.mjs",
     "seed:clear": "bun scripts/seed.mjs --clear",
     "env:generate": "varlock codegen --path ./apps/web/",

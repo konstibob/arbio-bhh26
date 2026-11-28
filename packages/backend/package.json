@@ -5,8 +5,7 @@
   "license": "ISC",
   "author": "",
   "scripts": {
-    "dev": "bun --bun convex dev",
-    "dev:setup": "bun --bun convex dev --configure --until-success",
+    "dev": "bun ../../scripts/convex-dev.mjs",
     "check-types": "tsc --noEmit -p convex/tsconfig.json",
     "seed": "bun ../../scripts/seed.mjs",
     "seed:clear": "bun ../../scripts/seed.mjs --clear",
