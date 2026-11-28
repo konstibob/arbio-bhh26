@@ -5,6 +5,7 @@ import type { Apartment, Measurement } from "@/domain/types";
 import { Button, Card, Segmented } from "@/ui/primitives";
 
 import { MeasurementsTable } from "./measurements-table";
+import { ProviderAgent } from "./provider-agent";
 import { RANGES, bucketize, countOutages, measurementsToCsv, type RangeKey } from "./wlan";
 import { WlanChart } from "./wlan-chart";
 
@@ -13,6 +14,7 @@ export type WlanView = "verlauf" | "messwerte";
 /** WLAN-Verlauf eines Apartments: Diagramm oder Rohmessungen, Zeitraum, CSV-Export. */
 export function WlanPanel({
   apartment,
+  address,
   measurements,
   now,
   range,
@@ -21,6 +23,7 @@ export function WlanPanel({
   onChange,
 }: {
   apartment: Apartment;
+  address?: string;
   /** Bis `now` empfangene Messungen: Demo-Daten oder die eines echten Geräts. */
   measurements: Measurement[];
   now: number;
@@ -77,6 +80,8 @@ export function WlanPanel({
           <MeasurementsTable measurements={inRange} now={now} highlightIds={highlightIds} />
         )}
       </div>
+
+      <ProviderAgent apartment={apartment} address={address} />
     </Card>
   );
 }

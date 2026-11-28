@@ -339,4 +339,39 @@ export default defineSchema({
     actorId: v.optional(v.id("employees")),
     teamId: v.optional(v.id("teams")),
   }).index("by_ticket", ["ticketId", "at"]),
+
+  /** Live-Recherchen des WLAN-Provider-Agenten (Tavily) pro Apartment. */
+  providerChecks: defineTable({
+    unitExternalId: v.string(),
+    apartmentName: v.string(),
+    city: v.string(),
+    address: v.optional(v.string()),
+    provider: v.string(),
+    question: v.optional(v.string()),
+    status: v.union(v.literal("running"), v.literal("done"), v.literal("error")),
+    verdict: v.optional(
+      v.union(v.literal("outage"), v.literal("degraded"), v.literal("ok"), v.literal("unknown")),
+    ),
+    steps: v.array(
+      v.object({
+        at: v.number(),
+        label: v.string(),
+        detail: v.optional(v.string()),
+      }),
+    ),
+    summary: v.optional(v.string()),
+    draftMessageDe: v.optional(v.string()),
+    draftMessageEn: v.optional(v.string()),
+    sources: v.array(
+      v.object({
+        title: v.string(),
+        url: v.string(),
+        snippet: v.string(),
+        publishedDate: v.optional(v.string()),
+      }),
+    ),
+    error: v.optional(v.string()),
+    startedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+  }).index("by_unit_started", ["unitExternalId", "startedAt"]),
 });
