@@ -81,6 +81,8 @@ Run standalone Node/Bun tools that use Varlock from the owning app directory so 
 
 ## Deployment
 
+Production frontend: [arbio-bhh26.vercel.app](https://arbio-bhh26.vercel.app).
+
 `.github/workflows/ci-cd.yml` runs on every push and pull request:
 
 - **CI** (all branches and PRs): installs dependencies through [Aikido Safe Chain](https://github.com/AikidoSec/safe-chain), then runs typecheck, build and tests.
@@ -95,7 +97,7 @@ One-time setup (repository secrets):
 1. **Convex:** in the Convex dashboard, open the project's production deployment → Settings → generate a **Production Deploy Key**, then run `gh secret set CONVEX_DEPLOY_KEY`.
 2. **Vercel:** create a token at https://vercel.com/account/tokens scoped to the project's team, then run `gh secret set VERCEL_TOKEN --repo konstibob/arbio-bhh26`. The Vercel project `arbio-bhh26` is configured in the `konstibobs-projects` team. Repository variables `VERCEL_PROJECT` and `VERCEL_SCOPE` select that project and team. Deployment runs through GitHub Actions; no separate Vercel Git build is needed.
 
-The deploy URL is shown in the workflow run summary.
+The stable production URL is shown in the workflow run summary. Feature branches and pull requests run CI only; they do not update the live app.
 
 ## Project Structure
 
