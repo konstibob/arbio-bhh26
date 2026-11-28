@@ -36,9 +36,9 @@ export const STAGE_LABEL: Record<TicketStage, string> = {
 };
 
 export const PRIORITY_LABEL: Record<Priority, string> = {
-  P1: "P1",
-  P2: "P2",
-  P3: "P3",
+  P1: "Dringend",
+  P2: "Hoch",
+  P3: "Normal",
 };
 
 const timeFmt = new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit" });

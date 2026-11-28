@@ -1,43 +1,58 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { CURRENT_USER } from "@/domain/demo-data";
 import { useSensarbio } from "@/domain/store";
+import type { Ticket } from "@/domain/types";
+import { TicketConversation } from "@/features/tickets/inbox/ticket-conversation";
+import { TicketList, type InboxTab } from "@/features/tickets/inbox/ticket-list";
 import { isOpen } from "@/features/tickets/rules";
-import { TicketTable } from "@/features/tickets/ticket-table";
-import { PageHeader } from "@/ui/page";
-import { Segmented } from "@/ui/primitives";
 
-type Status = "offen" | "abgeschlossen";
+interface TicketsSearch {
+  status?: "meine" | "abgeschlossen";
+  id?: number;
+}
 
 export const Route = createFileRoute("/tickets")({
-  validateSearch: (search: Record<string, unknown>): { status?: Status } => ({
-    status: search.status === "abgeschlossen" ? "abgeschlossen" : undefined,
+  validateSearch: (search: Record<string, unknown>): TicketsSearch => ({
+    status: search.status === "meine" || search.status === "abgeschlossen" ? search.status : undefined,
+    id: typeof search.id === "number" ? search.id : undefined,
   }),
   component: TicketsPage,
 });
 
+const byUrgency = (a: Ticket, b: Ticket) => a.priority.localeCompare(b.priority) || a.dueAt - b.dueAt;
+
+/** Inbox: links die Fälle, rechts Verlauf und Einstellungen des gewählten Falls. */
 function TicketsPage() {
-  const { status = "offen" } = Route.useSearch();
+  const { status, id } = Route.useSearch();
   const navigate = Route.useNavigate();
   const { state } = useSensarbio();
-  const open = state.tickets.filter(isOpen).sort((a, b) => a.priority.localeCompare(b.priority) || a.dueAt - b.dueAt);
-  const closed = state.tickets.filter((t) => !isOpen(t)).sort((a, b) => b.closedAt! - a.closedAt!);
+  const tab: InboxTab = status ?? "offen";
+
+  const open = state.tickets.filter(isOpen).sort(byUrgency);
+  const lists: Record<InboxTab, Ticket[]> = {
+    offen: open,
+    meine: open.filter((t) => t.assignee === CURRENT_USER.name),
+    abgeschlossen: state.tickets.filter((t) => !isOpen(t)).sort((a, b) => b.closedAt! - a.closedAt!),
+  };
+  const tickets = lists[tab];
+  const selected = state.tickets.find((t) => t.id === id) ?? tickets[0];
 
   return (
-    <>
-      <PageHeader
-        controls={
-          <Segmented
-            value={status}
-            options={[
-              { value: "offen", label: `Offen · ${open.length}` },
-              { value: "abgeschlossen", label: `Abgeschlossen · ${closed.length}` },
-            ]}
-            onChange={(v) => navigate({ search: { status: v === "offen" ? undefined : v } })}
-          />
-        }
-        title={status === "offen" ? `${open.length} offene Tickets` : "Abgeschlossene Tickets"}
+    <div className="grid h-full grid-cols-[330px_1fr] overflow-hidden rounded-[14px] border border-sa-line bg-white">
+      <TicketList
+        tickets={tickets}
+        tab={tab}
+        counts={{ offen: lists.offen.length, meine: lists.meine.length, abgeschlossen: lists.abgeschlossen.length }}
+        selectedId={selected?.id}
+        onTab={(next) => navigate({ search: { status: next === "offen" ? undefined : next } })}
+        onSelect={(next) => navigate({ search: (prev) => ({ ...prev, id: next }) })}
       />
-      <TicketTable tickets={status === "offen" ? open : closed} />
-    </>
+      {selected ? (
+        <TicketConversation ticket={selected} />
+      ) : (
+        <div className="grid place-items-center text-[13px] text-sa-muted">Kein Ticket ausgewählt</div>
+      )}
+    </div>
   );
 }

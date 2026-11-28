@@ -1,6 +1,6 @@
 @import "@my-better-t-app/ui/globals.css";
 
-/* Angelehnt an die Arbio-App: neutrales Grau, weiße Karten, Farbe nur für Zustände. */
+/* Angelehnt an die Arbio-App: neutrales Grau, weiße Karten, Markengrün für Aktionen, sonst Farbe nur für Zustände. */
 @theme {
   --color-sa-bg: #f3f3f1;
   --color-sa-card: #ffffff;
@@ -16,6 +16,8 @@
   --color-sa-amber-soft: #f8eed8;
   --color-sa-grey: #c4c4bf;
   --color-sa-accent: #d6e8a8;
+  /* Arbio-Dunkelgrün aus dem Logo: Primäraktionen und eigene Nachrichten. */
+  --color-sa-brand: #14352a;
 
   --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
 }
@@ -25,10 +27,5 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "Helvetica Neue", sans-serif;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
-  background:
-    radial-gradient(120% 80% at 50% 0%, #efeaf6 0%, transparent 55%),
-    radial-gradient(90% 70% at 15% 100%, #b9c9a8 0%, transparent 60%),
-    radial-gradient(80% 60% at 90% 100%, #cdd8c0 0%, transparent 60%),
-    #ecece9;
-  background-attachment: fixed;
+  background: var(--color-sa-bg);
 }

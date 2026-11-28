@@ -5,7 +5,7 @@ import { ArrowLeft, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import Loader from "@/components/loader";
+import { LiveLoader } from "@/components/loader";
 import { measurementsFor } from "@/domain/demo-data";
 import { DAY, HOUR, OCCUPANCY_LABEL } from "@/domain/format";
 import { toMeasurements } from "@/domain/live";
@@ -41,7 +41,7 @@ function ApartmentDetailPage() {
   }, [apartment?.live, apartmentId, liveHistory, state.now]);
 
   if (!apartment) {
-    if (units === undefined) return <Loader />;
+    if (units === undefined) return <LiveLoader />;
     return (
       <>
         <BackLink search={search} />

@@ -4,7 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
-import Loader from "@/components/loader";
+import { LiveLoader } from "@/components/loader";
 import { useNow, type UnitRow } from "@/domain/live";
 import { SensorCard } from "@/features/devices/sensor-card";
 import { UnitSelect } from "@/features/devices/unit-select";
@@ -69,7 +69,7 @@ function DevicesPage() {
       />
       <RegisterForm units={units} />
       {sensors === undefined ? (
-        <Loader />
+        <LiveLoader />
       ) : sensors.length === 0 ? (
         <p className="text-[14px] text-sa-muted">Noch kein Gerät registriert.</p>
       ) : (

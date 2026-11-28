@@ -1,6 +1,7 @@
 import { cn } from "@my-better-t-app/ui/lib/utils";
 import type { ReactNode } from "react";
 
+import { CURRENT_USER } from "@/domain/demo-data";
 import type { Tone } from "@/features/apartments/condition";
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
@@ -110,10 +111,37 @@ export function Button({
       type="button"
       className={cn(
         "inline-flex items-center gap-2 rounded-full px-4 py-2 text-[13px] transition-colors disabled:cursor-not-allowed disabled:opacity-35",
-        variant === "primary" ? "bg-sa-ink text-white hover:bg-sa-ink/85" : "border border-sa-line bg-sa-card text-sa-ink hover:bg-sa-bg",
+        variant === "primary" ? "bg-sa-brand text-white hover:bg-sa-brand/90" : "border border-sa-line bg-sa-card text-sa-ink hover:bg-sa-bg",
         className,
       )}
       {...props}
     />
+  );
+}
+
+const initials = (name: string) =>
+  name
+    .split(" ")
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
+/** Initialen-Avatar; die eigene Person in Lime, ohne Namen ein gestrichelter Platzhalter. */
+export function Avatar({ name, className }: { name?: string; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-grid size-[22px] shrink-0 place-items-center rounded-full text-[9px] font-semibold tracking-wide",
+        !name
+          ? "border border-dashed border-sa-grey bg-white"
+          : name === CURRENT_USER.name
+            ? "bg-sa-accent text-sa-brand"
+            : "bg-sa-chip text-sa-ink/70",
+        className,
+      )}
+    >
+      {name ? initials(name) : null}
+    </span>
   );
 }

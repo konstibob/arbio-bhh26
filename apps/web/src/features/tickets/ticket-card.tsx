@@ -1,9 +1,10 @@
 import { cn } from "@my-better-t-app/ui/lib/utils";
 import { ArrowRight, Check } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { ticketStatusLabel } from "@/features/apartments/condition";
-import { STAGE_LABEL, TEAM_LABEL, formatDuration, formatRelativeDay } from "@/domain/format";
+import { PRIORITY_LABEL, STAGE_LABEL, TEAM_LABEL, formatDuration, formatRelativeDay } from "@/domain/format";
 import { CONTROL_TESTS_REQUIRED, closeBlockers, handoverPending, isOpen } from "@/features/tickets/rules";
 import { useSensarbio } from "@/domain/store";
 import type { Ticket, TicketStage } from "@/domain/types";
@@ -29,6 +30,13 @@ export function TicketCard({ ticket }: { ticket: Ticket }) {
     <Card className="p-6">
       <div className="flex items-center gap-3">
         <MonoLabel>Ticket #{ticket.id}</MonoLabel>
+        <Link
+          to="/tickets"
+          search={{ status: open ? undefined : "abgeschlossen", id: ticket.id }}
+          className="text-[13px] text-sa-brand hover:underline"
+        >
+          Verlauf & Nachrichten öffnen
+        </Link>
         <span className={cn("ml-auto text-[13px]", overdue ? "text-sa-red" : "text-sa-muted")}>
           {open
             ? `Frist ${at(ticket.dueAt)} · ${overdue ? `${formatDuration(now - ticket.dueAt)} überfällig` : `noch ${formatDuration(ticket.dueAt - now)}`}`
@@ -38,7 +46,7 @@ export function TicketCard({ ticket }: { ticket: Ticket }) {
 
       <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h3 className="text-[22px] tracking-tight">{ticket.title}</h3>
-        <span className="rounded-full bg-sa-chip px-2 py-0.5 text-[12px]">{ticket.priority}</span>
+        <span className="rounded-full bg-sa-chip px-2 py-0.5 text-[12px]">{PRIORITY_LABEL[ticket.priority]}</span>
         <span className={cn("text-[14px]", ruleFired ? "text-sa-red" : "text-sa-muted")}>
           {open ? ticketStatusLabel(ticket) : "Abgeschlossen"}
         </span>

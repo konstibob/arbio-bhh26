@@ -3,7 +3,7 @@
  * die WLAN-Messhistorie ist erfunden (im Datenpaket gibt es noch keine).
  */
 import { DAY, HOUR, MINUTE } from "@/domain/format";
-import type { Apartment, Measurement, Ticket } from "@/domain/types";
+import type { Apartment, Employee, Guest, GuestMessage, Measurement, Ticket } from "@/domain/types";
 import { MEASUREMENT_INTERVAL } from "@/features/wlan/wlan";
 
 /** Sa., 28.11.2026, 14:20 – passend zu den Situationen im Datenpaket. */
@@ -135,6 +135,7 @@ export const INITIAL_TICKETS: Ticket[] = [
     priority: "P2",
     priorityConfirmed: true,
     responsibleTeam: "guest_comm_de_at",
+    assignee: "Lena Hartmann",
     escalationReason: "Drei fehlgeschlagene Internettests; Gast arbeitet vor Ort (5 Nächte)",
     dueAt: at(16, 26),
     handover: { from: "guest_comm_de_at", to: "property_management_de", requestedAt: at(13, 45), acceptBy: at(14, 30) },
@@ -146,7 +147,7 @@ export const INITIAL_TICKETS: Ticket[] = [
     triggeringMeasurementIds: failedIdsBetween("unt-a80ad179fd0b", at(13, 17), at(13, 30), 3),
     events: [
       { at: at(13, 26), type: "erstellt", text: "Drei fehlgeschlagene Tests (13:17, 13:20, 13:23) → Vorfall erzeugt", team: "guest_comm_de_at" },
-      { at: at(13, 28), type: "prioritaet", text: "P2 bestätigt: Gast arbeitet vor Ort, Aufenthalt 5 Nächte", team: "guest_comm_de_at" },
+      { at: at(13, 28), type: "prioritaet", text: "Priorität Hoch bestätigt: Gast arbeitet vor Ort, Aufenthalt 5 Nächte", team: "guest_comm_de_at" },
       { at: at(13, 40), type: "signal", text: "WLAN-Daten erneut gesendet, Router-Neustart durch Gast ohne Erfolg", team: "guest_comm_de_at" },
       { at: at(13, 45), type: "uebergabe_angefragt", text: "Übergabe an PM Berlin angefragt, Guest Communication bleibt bis zur Annahme zuständig", team: "guest_comm_de_at" },
       { at: at(13, 51), type: "signal", text: "Einzelne gute Messung um 13:48, Störung nicht beendet" },
@@ -161,6 +162,7 @@ export const INITIAL_TICKETS: Ticket[] = [
     priority: "P3",
     priorityConfirmed: false,
     responsibleTeam: "property_management_de",
+    assignee: "Sophie Wendt",
     escalationReason: "Seit 13:38 kein Heartbeat. Internetzustand unbekannt, kein Ausfall belegt",
     dueAt: at(10, 0, 2),
     firedRuleIds: [],
@@ -180,6 +182,7 @@ export const INITIAL_TICKETS: Ticket[] = [
     priority: "P3",
     priorityConfirmed: false,
     responsibleTeam: "property_management_at",
+    assignee: "Katharina Gruber",
     escalationReason: "Wiederholt fehlgeschlagene Tests seit gestern Mittag",
     dueAt: at(18, 0),
     handover: { from: "guest_comm_de_at", to: "property_management_at", requestedAt: at(12, 50, -1), acceptBy: at(13, 35, -1), acceptedAt: at(13, 5, -1) },
@@ -244,4 +247,40 @@ export const INITIAL_TICKETS: Ticket[] = [
       { at: ago(12 * DAY - HOUR), type: "abgeschlossen", text: "Drei gute Kontrolltests, Gast informiert" },
     ],
   },
+];
+
+/** Mitarbeiter aus people.json. Die Demo läuft aus Sicht von Sophie Wendt (PM Berlin). */
+export const EMPLOYEES: Employee[] = [
+  { name: "Lena Hartmann", team: "guest_comm_de_at" },
+  { name: "Tomás Ribeiro", team: "guest_comm_de_at" },
+  { name: "Aylin Demir", team: "guest_comm_de_at" },
+  { name: "Marek Nowak", team: "guest_comm_de_at" },
+  { name: "Jonas Albrecht", team: "property_management_de" },
+  { name: "Sophie Wendt", team: "property_management_de" },
+  { name: "Katharina Gruber", team: "property_management_at" },
+  { name: "Stefan Huber", team: "property_management_at" },
+];
+
+export const CURRENT_USER = EMPLOYEES.find((e) => e.name === "Sophie Wendt")!;
+
+/** Gäste laut reservations.json; Ticket 87 lag in einem früheren Aufenthalt. */
+export const TICKET_GUESTS: Record<number, Guest> = {
+  104: { name: "Anna Zielińska", channel: "Booking.com", stay: "26. Nov. – 1. Dez." },
+  103: { name: "Henrik Lund", channel: "WhatsApp", stay: "21. Nov. – 3. Dez." },
+  102: { name: "Chloé Laurent", channel: "Airbnb", stay: "25. – 29. Nov." },
+  101: { name: "Sarah Whitfield", channel: "Airbnb", stay: "25. – 29. Nov." },
+};
+
+/** Gastnachrichten zu den Demo-Tickets. Erfunden, passend zum Ticketverlauf. */
+export const INITIAL_MESSAGES: GuestMessage[] = [
+  { ticketId: 104, at: at(13, 27), from: "automatisch", body: "Hi Anna, our sensor shows that the internet in your apartment is down. Could you unplug the router in the hallway cupboard for 30 seconds and plug it back in?" },
+  { ticketId: 104, at: at(13, 36), from: "gast", body: "Done, still no internet. The light on the box is red. My partner has a video call at 15:00." },
+  { ticketId: 104, at: at(13, 40), from: "team", by: "Lena Hartmann", body: "Thank you for trying, Anna. Here are the wifi details again: Lindenhof-31 / Dachboden-3376. If it still does not work, we will send a technician today." },
+  { ticketId: 104, at: at(14, 12), from: "gast", body: "Still nothing. Is there a café nearby we could use until it is fixed?" },
+  { ticketId: 103, at: at(13, 52), from: "team", by: "Lena Hartmann", body: "Hi Henrik, quick check from Arbio: is your internet working right now?" },
+  { ticketId: 103, at: at(14, 3), from: "gast", body: "Yes, wifi works fine. The small white box next to the router has no light though. I think I unplugged it to charge my laptop, sorry!" },
+  { ticketId: 102, at: at(13, 10, -1), from: "team", by: "Katharina Gruber", body: "Bonjour Chloé, we noticed that the wifi in your studio is unstable. A technician will replace the repeater tomorrow morning. Sorry for the trouble!" },
+  { ticketId: 102, at: at(13, 25, -1), from: "gast", body: "Merci, no problem. It works most of the time." },
+  { ticketId: 102, at: at(11, 40), from: "team", by: "Katharina Gruber", body: "The technician has replaced the repeater. Is the wifi stable for you now?" },
+  { ticketId: 102, at: at(11, 52), from: "gast", body: "Yes, much better, thank you!" },
 ];

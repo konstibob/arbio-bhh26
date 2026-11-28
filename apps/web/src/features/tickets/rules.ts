@@ -1,4 +1,4 @@
-import { TEAM_LABEL, formatTime } from "@/domain/format";
+import { MINUTE, PRIORITY_LABEL, TEAM_LABEL, formatTime } from "@/domain/format";
 import type { Apartment, Measurement, Priority, Team, Ticket, TicketEvent, TicketStage } from "@/domain/types";
 
 const STAGE_ORDER: TicketStage[] = ["erkannt", "diagnose", "einsatz", "pruefung", "abgeschlossen"];
@@ -93,7 +93,7 @@ export function reassessPriority(ticket: Ticket, apartment: Apartment, now: numb
   if (rank[proposed] >= rank[ticket.priority]) return ticket;
   return withEvent(
     { ...ticket, priority: proposed },
-    { at: now, type: "prioritaet", text: `Priorität ${ticket.priority} → ${proposed} (${apartment.occupancy})` },
+    { at: now, type: "prioritaet", text: `Priorität ${PRIORITY_LABEL[ticket.priority]} → ${PRIORITY_LABEL[proposed]} (${apartment.occupancy})` },
   );
 }
 
@@ -112,19 +112,107 @@ export function requestHandover(ticket: Ticket, to: Team, now: number, acceptWit
   );
 }
 
-/** Teamwechsel nur mit bestätigter Übernahme. Frist bleibt unverändert. */
-export function acceptHandover(ticket: Ticket, now: number): Ticket {
+/**
+ * Teamwechsel nur mit bestätigter Übernahme. Frist bleibt unverändert,
+ * der bisherige Bearbeiter gehört nicht zum neuen Team und wird entfernt.
+ */
+export function acceptHandover(ticket: Ticket, now: number, by?: string): Ticket {
   if (!ticket.handover || ticket.handover.acceptedAt) return ticket;
   const to = ticket.handover.to;
   return withEvent(
     {
       ...ticket,
       responsibleTeam: to,
+      assignee: undefined,
       handover: { ...ticket.handover, acceptedAt: now },
       stage: advanceTo(ticket.stage, "diagnose"),
     },
-    { at: now, type: "uebergabe_angenommen", text: `${TEAM_LABEL[to]} hat übernommen`, team: to },
+    { at: now, type: "uebergabe_angenommen", text: by ? `hat die Übernahme für ${TEAM_LABEL[to]} bestätigt` : `${TEAM_LABEL[to]} hat übernommen`, team: to, by },
   );
+}
+
+/** Teams, die einen Fall verantworten können. Leitungen und Technik werden informiert bzw. beauftragt. */
+export const OWNER_TEAMS: Team[] = ["guest_comm_de_at", "property_management_de", "property_management_at"];
+
+const HANDOVER_ACCEPT_WITHIN = 30 * MINUTE;
+
+/**
+ * Teamauswahl im Ticket: fragt eine Übergabe an (mit Eskalationsregel an die
+ * zuständige Leitung) oder zieht eine offene Anfrage zurück.
+ */
+export function changeTeam(ticket: Ticket, to: Team, by: string, now: number): Ticket {
+  const pending = handoverPending(ticket);
+  if (pending && to === ticket.handover!.to) return ticket;
+  if (to === ticket.responsibleTeam) {
+    if (!pending) return ticket;
+    return withEvent(
+      { ...ticket, handover: undefined, nextRule: undefined },
+      { at: now, type: "uebergabe_angefragt", text: `Übergabe an ${TEAM_LABEL[ticket.handover!.to]} zurückgezogen`, by },
+    );
+  }
+  const requested = requestHandover({ ...ticket, handover: undefined }, to, now, HANDOVER_ACCEPT_WITHIN);
+  const lead: Team | undefined =
+    to === "property_management_de" ? "pm_lead_de" : to === "property_management_at" ? "pm_lead_at" : undefined;
+  const last = requested.events.length - 1;
+  return {
+    ...requested,
+    nextRule: lead && {
+      id: `uebernahme-${to}-${now}`,
+      stage: 1,
+      label: "Ohne Übernahme an Leitung",
+      recipient: lead,
+      isProposal: true,
+    },
+    events: requested.events.map((e, i) => (i === last ? { ...e, by } : e)),
+  };
+}
+
+/** Persönliche Zuweisung innerhalb des zuständigen Teams; `undefined` gibt den Fall ans Team zurück. */
+export function assign(ticket: Ticket, assignee: string | undefined, by: string, now: number): Ticket {
+  if (ticket.assignee === assignee) return ticket;
+  const text = !assignee
+    ? `Zuweisung aufgehoben, ${TEAM_LABEL[ticket.responsibleTeam]} bleibt zuständig`
+    : assignee === by
+      ? "hat das Ticket übernommen"
+      : `hat ${assignee} zugewiesen`;
+  return withEvent({ ...ticket, assignee }, { at: now, type: "zugewiesen", text, team: ticket.responsibleTeam, by });
+}
+
+export function setPriority(ticket: Ticket, priority: Priority, by: string, now: number): Ticket {
+  if (ticket.priority === priority) return ticket;
+  return withEvent(
+    { ...ticket, priority, priorityConfirmed: true },
+    {
+      at: now,
+      type: "prioritaet",
+      text: `Priorität ${PRIORITY_LABEL[ticket.priority]} → ${PRIORITY_LABEL[priority]}`,
+      by,
+    },
+  );
+}
+
+export function addNote(ticket: Ticket, text: string, by: string, now: number): Ticket {
+  return withEvent(ticket, { at: now, type: "notiz", text, by });
+}
+
+export interface Workflow {
+  at: number;
+  label: string;
+  fired: boolean;
+  isProposal: boolean;
+}
+
+/** Nächste automatische Regel: wann sie greift und wohin der Fall dann geht. */
+export function nextWorkflow(ticket: Ticket): Workflow | undefined {
+  const rule = ticket.nextRule;
+  if (!isOpen(ticket) || !rule || !ticket.handover || ticket.handover.acceptedAt) return undefined;
+  const fired = ticket.firedRuleIds.includes(rule.id);
+  return {
+    at: ticket.handover.acceptBy,
+    label: fired ? `${TEAM_LABEL[rule.recipient]} informiert` : `→ ${TEAM_LABEL[rule.recipient]}`,
+    fired,
+    isProposal: rule.isProposal,
+  };
 }
 
 /**
@@ -165,11 +253,11 @@ export function orderTechnician(ticket: Ticket, now: number): Ticket {
   );
 }
 
-export function markGuestInformed(ticket: Ticket, now: number): Ticket {
+export function markGuestInformed(ticket: Ticket, now: number, by?: string): Ticket {
   if (ticket.guestInformedAt) return ticket;
   return withEvent(
     { ...ticket, guestInformedAt: now },
-    { at: now, type: "gast_informiert", text: "Gast informiert", team: ticket.guestContactTeam },
+    { at: now, type: "gast_informiert", text: "Gast über Behebung informiert", team: ticket.guestContactTeam, by },
   );
 }
 
