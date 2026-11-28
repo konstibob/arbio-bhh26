@@ -21,10 +21,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="grid min-h-svh grid-cols-[224px_1fr]">
       <aside className="sticky top-0 flex h-svh flex-col border-r border-white/60 bg-white/45 px-3 py-6 backdrop-blur-xl">
-        <div className="px-3">
-          <div className="text-[19px] tracking-tight">sensarbio</div>
-          <div className="text-[12px] text-sa-muted">by Arbio</div>
-        </div>
+        <Link to="/" search={{ city: undefined }} className="block px-3" aria-label="sensarbio by arbio">
+          <div className="relative inline-block text-[27px] font-semibold leading-none tracking-tight text-[#14352a]">
+            sensarbio
+            <span className="absolute -right-2.5 -top-1.5 size-2.5 bg-[#c6e07a]" />
+          </div>
+          <div className="mt-1.5 text-right text-[12px] text-sa-muted">
+            by <span className="text-sa-ink">arbio</span>
+          </div>
+        </Link>
 
         <nav className="mt-8 grid gap-0.5 text-[14px]">
           {NAV.map(({ to, label, icon: Icon }) => (
