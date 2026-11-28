@@ -90,5 +90,5 @@ jobs:
         run: |
           for path in / /tickets; do
             curl --fail --silent --show-error --retry 5 --retry-all-errors \
-              "$DEPLOYMENT_URL$path" | grep -q '<div id="root"></div>'
+              "$DEPLOYMENT_URL$path" | grep -q '<div id="app"></div>'
           done

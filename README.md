@@ -88,10 +88,12 @@ Run standalone Node/Bun tools that use Varlock from the owning app directory so 
 
 Safe Chain blocks known malware and, by default, package versions published less than 48 hours ago. If a fresh dependency gets blocked, wait or pin an older version.
 
+`bunfig.toml` also sets a 48-hour minimum release age when resolving new dependencies. Installs in CI use the committed lockfile. After a successful production deployment, the workflow checks the Convex health query and the frontend's `/` and `/tickets` routes.
+
 One-time setup (repository secrets):
 
 1. **Convex:** in the Convex dashboard, open the project's production deployment → Settings → generate a **Production Deploy Key**, then run `gh secret set CONVEX_DEPLOY_KEY`.
-2. **Vercel:** create a token at https://vercel.com/account/tokens, then run `gh secret set VERCEL_TOKEN`. The first deploy creates the Vercel project `arbio-bhh26` (no Git connection, so Vercel does not build a second time). Optional repository variables: `VERCEL_PROJECT` to use another project name, `VERCEL_SCOPE` to deploy into a team instead of the personal account.
+2. **Vercel:** create a token at https://vercel.com/account/tokens scoped to the project's team, then run `gh secret set VERCEL_TOKEN --repo konstibob/arbio-bhh26`. The Vercel project `arbio-bhh26` is configured in the `konstibobs-projects` team. Repository variables `VERCEL_PROJECT` and `VERCEL_SCOPE` select that project and team. Deployment runs through GitHub Actions; no separate Vercel Git build is needed.
 
 The deploy URL is shown in the workflow run summary.
 
