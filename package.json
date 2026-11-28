@@ -30,6 +30,7 @@
     "serve": "bun run --cwd apps/web serve",
     "test": "bun run --cwd packages/backend test && bun run --cwd apps/web test",
     "check-types": "turbo run check-types",
+    "devices:discover": "bun scripts/discover-devices.ts",
     "dev:web": "turbo run dev -F web --",
     "dev:server": "turbo run dev -F @my-better-t-app/backend --",
     "seed": "bun scripts/seed.mjs",
@@ -42,8 +43,10 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "convex": "catalog:",
     "@my-better-t-app/config": "workspace:*",
     "@types/node": "catalog:",
+    "bonjour-service": "^1.4.4",
     "turbo": "^2.11.11",
     "typescript": "catalog:",
     "varlock": "catalog:"

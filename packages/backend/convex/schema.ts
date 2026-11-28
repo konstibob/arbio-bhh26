@@ -201,6 +201,12 @@ export default defineSchema({
    * sie nie löscht. Wer die Empfangs-URL kennt, darf senden; es gibt kein weiteres Secret.
    */
   sensors: defineTable({
+    hardwareId: v.optional(v.string()),
+    fingerprint: v.optional(v.string()),
+    discoveredAt: v.optional(v.number()),
+    lanTemperatureC: v.optional(v.number()),
+    lanHumidityPct: v.optional(v.number()),
+    lanRssi: v.optional(v.number()),
     name: v.string(),
     /** Zufälliger Teil der Empfangs-URL `/sensors/<ingestKey>`. */
     ingestKey: v.string(),
@@ -212,6 +218,7 @@ export default defineSchema({
     lastSeenAt: v.optional(v.number()),
   })
     .index("by_ingest_key", ["ingestKey"])
+    .index("by_hardware_id", ["hardwareId"])
     .index("by_unit", ["unitExternalId"]),
 
   sensorReadings: defineTable({

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arbio · Sensortest</title>
+<style>
+:root{font:17px/1.45 system-ui,sans-serif;color:#20251e;background:#f5f6f1}
+body{max-width:32rem;margin:clamp(2rem,10vh,6rem) auto;padding:0 1.25rem}
+header{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+h1{font-size:1.65rem;letter-spacing:-.04em;margin:0}
+#status{font-size:.85rem;color:#5c6257}
+dl{background:white;border:1px solid #dce0d6;border-radius:15px;margin:1.3rem 0;padding:0 1rem}
+dl div{display:flex;align-items:baseline;justify-content:space-between;gap:.75rem;padding:.9rem 0}
+dl div+div{border-top:1px solid #eceee8}
+dd{margin:0;font-weight:650;text-align:right;font-variant-numeric:tabular-nums}
+footer{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+button{font:inherit;background:#dff391;color:#263022;padding:.55rem 1rem;border:0;border-radius:8px;cursor:pointer}
+button:disabled{opacity:.65}
+small{color:#54594f}
+</style>
+<header><h1>Arbio · Sensortest</h1><span id="status" role="status">Verbinde …</span></header>
+<dl>
+  <div><dt>WLAN-Signal</dt><dd id="signal">–</dd></div>
+  <div><dt>Temperatur</dt><dd id="temp">–</dd></div>
+  <div><dt>Luftfeuchte</dt><dd id="humidity">–</dd></div>
+  <div><dt>Download vom ESP</dt><dd id="rate">–</dd></div>
+</dl>
+<footer><small id="updated">Warte auf Messwerte</small><button id="probe">WLAN testen</button></footer>
+<script>
+const el = id => document.getElementById(id);
+const number = (value, digits, unit) => Number.isFinite(value)
+  ? value.toLocaleString('de-DE', {minimumFractionDigits: digits, maximumFractionDigits: digits}) + ' ' + unit
+  : 'Kein Messwert';
+async function request(path) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4500);
+  try {
+    const response = await fetch(path, {cache:'no-store', signal:controller.signal});
+    if (!response.ok) throw Error(response.status);
+    return await (path === '/probe' ? response.arrayBuffer() : response.json());
+  } finally { clearTimeout(timer); }
+}
+async function refresh() {
+  try {
+    const data = await request('/api/live');
+    el('signal').textContent = number(data.rssi_dbm, 0, 'dBm');
+    el('temp').textContent = number(data.temperature_c, 1, '°C');
+    el('humidity').textContent = number(data.humidity_pct, 0, '%');
+    el('status').textContent = 'Verbunden';
+    el('updated').textContent = 'Letzte Daten um ' + new Date().toLocaleTimeString('de-DE');
+  } catch {
+    el('status').textContent = 'ESP offline';
+    for (const id of ['signal','temp','humidity','rate']) el(id).textContent = '–';
+  } finally { setTimeout(refresh, 3000); }
+}
+async function probe() {
+  if (el('probe').disabled) return;
+  el('probe').disabled = true;
+  el('rate').textContent = 'Misst …';
+  try {
+    const start = performance.now();
+    const block = await request('/probe');
+    if (block.byteLength !== 32768) throw Error('Unvollständig');
+    el('rate').textContent = number(block.byteLength * 8 / Math.max(1, performance.now()-start) / 1000, 2, 'Mbit/s');
+  } catch { el('rate').textContent = 'Fehlgeschlagen'; }
+  finally { el('probe').disabled = false; }
+}
+el('probe').onclick = probe;
+refresh();
+probe();
+setInterval(probe, 180000);
+</script>
+</html>

@@ -118,3 +118,41 @@ test("the demo reset keeps apartments created in the app", async () => {
   expect((await t.mutation(internal.seed.clearPage, { table: "units", token: "reset", cursor: null, deletedSoFar: 0 })).deleted).toBe(1);
   expect((await t.query(api.units.list, {})).map((u) => u.externalId)).toEqual([externalId]);
 });
+
+test("LAN discovery upgrades a bench sensor in place and pairs only its own firmware", async () => {
+  const t = convexTest({ schema, modules });
+  const hardwareId = "aabbcc001122";
+  const secret = "15".repeat(32);
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  const fingerprint = Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, "0")).join("");
+  const claim = (proof: string) => t.fetch("/device/claim", {
+    method: "POST", headers: { Authorization: "Bearer " + proof, "X-Arbio-Device": hardwareId },
+  });
+  expect((await claim(secret)).status).toBe(404);
+  const sensorId = await t.mutation(api.sensors.foundNearby, { hardwareId, lanTemperatureC: 22 });
+  const unit = await t.mutation(api.units.create, { name: "Probe", building: "Haus", city: "Berlin" });
+  await t.mutation(api.sensors.assign, { sensorId, unitExternalId: unit.externalId });
+  expect((await claim(secret)).status).toBe(404);
+  expect(await t.mutation(api.sensors.foundNearby, { hardwareId, fingerprint })).toBe(sensorId);
+  await expect(t.mutation(api.sensors.foundNearby, { hardwareId, fingerprint: "cf".repeat(32) })).rejects.toThrow();
+  expect((await claim("ff".repeat(32))).status).toBe(404);
+  const [visible] = await t.query(api.sensors.list, {});
+  expect(visible!.ingestKey).toBeUndefined();
+  expect(visible!.ingestUrl).toBeUndefined();
+  expect(visible!.lastSeenAt).toBeUndefined();
+  const response = await claim(secret);
+  expect(response.status).toBe(200);
+  const path = "/sensors/" + await response.text();
+  const probe = await t.fetch("/device/probe");
+  expect(probe.headers.get("X-Arbio-Probe")).toBe("wifi-v1");
+  expect((await probe.arrayBuffer()).byteLength).toBe(32768);
+  expect((await t.fetch(path, { method: "POST", body: JSON.stringify({
+    temperatureC: 23.2, humidityPct: 45, rssi: -54, internetOk: true, mbps: 1.86,
+  }) })).status).toBe(200);
+  const sensors = await t.query(api.sensors.list, {});
+  expect(sensors).toHaveLength(1);
+  expect(sensors[0]!.latest).toMatchObject({ unitExternalId: unit.externalId, temperatureC: 23.2, extra: { humidityPct: 45, rssi: -54 } });
+  await t.mutation(api.sensors.remove, { sensorId });
+  expect((await claim(secret)).status).toBe(404);
+  expect((await t.fetch(path, {method: "POST", body: "{}"})).status).toBe(404);
+});

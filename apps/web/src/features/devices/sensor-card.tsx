@@ -1,5 +1,5 @@
 import { api } from "@my-better-t-app/backend/convex/_generated/api";
-import type { Doc } from "@my-better-t-app/backend/convex/_generated/dataModel";
+import type { FunctionReturnType } from "convex/server";
 import { cn } from "@my-better-t-app/ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
@@ -15,7 +15,7 @@ import { Button, Card, Dot, KeyValue, MonoLabel } from "@/ui/primitives";
 
 import { UnitSelect } from "./unit-select";
 
-type Sensor = Doc<"sensors"> & { ingestUrl: string; unit: Doc<"units"> | null; latest: Doc<"sensorReadings"> | null };
+type Sensor = FunctionReturnType<typeof api.sensors.list>[number];
 
 const EXAMPLE_BODY = '{"internetOk": true, "temperatureC": 21.4}';
 
@@ -91,6 +91,7 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
   const { latest } = sensor;
 
   const sendTest = async () => {
+    if (!sensor.ingestUrl) return;
     setSending(true);
     try {
       const res = await fetch(sensor.ingestUrl, { method: "POST", body: JSON.stringify({ test: true }) });
@@ -136,6 +137,13 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
           </button>
         </div>
 
+          {sensor.discoveredAt && <p className="text-[12px] text-sa-muted">
+            Im WLAN gefunden · {formatDateTime(sensor.discoveredAt)}
+            {sensor.lanTemperatureC != null && ` · ${sensor.lanTemperatureC} °C`}
+            {sensor.lanHumidityPct != null && ` · ${sensor.lanHumidityPct} %`}
+            {sensor.lanRssi != null && ` · ${sensor.lanRssi} dBm`}
+            {!sensor.fingerprint && " · Testfirmware, Cloud-Upload nach Firmwarewechsel"}
+          </p>}
         <KeyValue
           rows={[
             {
@@ -167,16 +175,19 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
           ]}
         />
 
-        <CopyField label="Empfangs-URL (POST)" value={sensor.ingestUrl} />
-        <CopyField
-          label="Beispiel"
-          value={`curl -X POST ${sensor.ingestUrl} -H 'Content-Type: application/json' -d '${EXAMPLE_BODY}'`}
-        />
-
+        {sensor.ingestUrl && (
+          <>
+            <CopyField label="Empfangs-URL (POST)" value={sensor.ingestUrl} />
+            <CopyField
+              label="Beispiel"
+              value={`curl -X POST ${sensor.ingestUrl} -H 'Content-Type: application/json' -d '${EXAMPLE_BODY}'`}
+            />
+          </>
+        )}
         <div className="flex gap-2">
-          <Button onClick={sendTest} disabled={sending}>
+          {sensor.ingestUrl && <Button onClick={sendTest} disabled={sending}>
             {sending ? "Sende …" : "Testmessung senden"}
-          </Button>
+          </Button>}
           <Button variant="ghost" onClick={() => setShowReadings((v) => !v)}>
             {showReadings ? "Messungen ausblenden" : "Messungen anzeigen"}
           </Button>

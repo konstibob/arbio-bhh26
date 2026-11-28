@@ -73,4 +73,25 @@ http.route({
   handler: httpAction(async () => new Response(null, { status: 204, headers: CORS })),
 });
 
+// Only an already discovered ESP with the matching private key receives its write URL.
+http.route({
+  path: "/device/claim", method: "POST",
+  handler: httpAction(async (ctx, req) => {
+    const secret = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.get("Authorization") ?? "")?.[1];
+    const hardwareId = req.headers.get("X-Arbio-Device") ?? "";
+    if (!secret || !/^[0-9a-f]{12}$/.test(hardwareId)) return new Response(null, { status: 400 });
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+    const fingerprint = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
+    const key = await ctx.runQuery(internal.sensors.claim, { hardwareId, fingerprint });
+    return new Response(key, { status: key ? 200 : 404, headers: { "Cache-Control": "no-store" } });
+  }),
+});
+
+http.route({
+  path: "/device/probe", method: "GET",
+  handler: httpAction(async () => new Response(new Uint8Array(32768), { headers: {
+    "Content-Type": "application/octet-stream", "Cache-Control": "no-store", "X-Arbio-Probe": "wifi-v1",
+  } })),
+});
+
 export default http;

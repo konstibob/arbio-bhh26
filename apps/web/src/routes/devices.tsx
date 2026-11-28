@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { LiveLoader } from "@/components/loader";
 import { useNow, type UnitRow } from "@/domain/live";
+import { ENV } from "../env";
 import { SensorCard } from "@/features/devices/sensor-card";
 import { UnitSelect } from "@/features/devices/unit-select";
 import { PageHeader } from "@/ui/page";
@@ -55,6 +56,33 @@ function RegisterForm({ units }: { units: UnitRow[] | undefined }) {
   );
 }
 
+function DiscoverSensors() {
+  const register = useMutation(api.sensors.foundNearby);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [showCommand, setShowCommand] = useState(false);
+  const command = `bun run devices:discover ${ENV.VITE_CONVEX_URL}`;
+  const search = async () => {
+    if (!import.meta.env.DEV) { setShowCommand(!showCommand); return; }
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch("/__arbio/discover", { method: "POST", headers: { "X-Arbio-Search": "1" } });
+      if (!response.ok) throw Error("Lokale Suche fehlgeschlagen.");
+      const hits = await response.json();
+      for (const hit of hits) await register(hit);
+      setMessage(hits.length ? `${hits.length} Gerät(e) im WLAN gefunden.` : "Keine Arbio-Sensoren im lokalen WLAN gefunden.");
+    } catch { setShowCommand(true); setMessage("Die lokale Suche ist hier nicht erreichbar."); }
+    finally { setBusy(false); }
+  };
+  return <div className="mb-4 grid justify-items-start gap-2">
+    <Button type="button" disabled={busy} onClick={search}>{busy ? "Suche läuft …" : "Im WLAN suchen"}</Button>
+    {message && <p role="status" className="text-sm text-sa-muted">{message}</p>}
+    {showCommand && <div className="text-sm text-sa-muted">Auf einem Rechner im Sensor-WLAN im Projektordner ausführen:
+      <code className="mt-1 block select-all break-all">{command}</code></div>}
+  </div>;
+}
+
 function DevicesPage() {
   const sensors = useQuery(api.sensors.list);
   const units = useQuery(api.units.list);
@@ -65,8 +93,9 @@ function DevicesPage() {
       <PageHeader
         live
         title="Geräte"
-        subtitle="Echte Sensoren. Jedes registrierte Gerät bekommt eine eigene URL und schickt seine Messungen per POST dorthin."
+        subtitle="Arbio-Sensoren finden und einer Wohnung zuordnen."
       />
+      <DiscoverSensors />
       <RegisterForm units={units} />
       {sensors === undefined ? (
         <LiveLoader />

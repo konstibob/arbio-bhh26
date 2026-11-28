@@ -3,6 +3,7 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import { varlockVitePlugin } from "@varlock/vite-integration";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { discoverNearby } from "../../scripts/lan-discovery";
 
 export default defineConfig({
   server: {
@@ -20,5 +21,24 @@ export default defineConfig({
       autoCodeSplitting: true,
     }),
     react(),
+    {
+      name: "local-arbio-discovery",
+      configureServer(server) {
+        server.middlewares.use("/__arbio/discover", async (req, res) => {
+          const local = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "");
+          const host = req.headers.host ?? "";
+          const localHost = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(host);
+          const sameOrigin = req.headers.origin === `http://${host}` || req.headers.origin === `https://${host}`;
+          if (!local || !localHost || !sameOrigin || req.method !== "POST" || req.headers["x-arbio-search"] !== "1") {
+            res.writeHead(403).end();
+            return;
+          }
+          try {
+            const devices = await discoverNearby();
+            res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(devices));
+          } catch { res.writeHead(503).end(); }
+        });
+      },
+    },
   ],
 });

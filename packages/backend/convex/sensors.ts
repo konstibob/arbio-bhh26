@@ -41,6 +41,40 @@ export const register = mutation({
   },
 });
 
+/** DNS-SD discovery is performed on the operator's LAN. It never changes an assignment. */
+export const foundNearby = mutation({
+  args: {
+    hardwareId: v.string(), fingerprint: v.optional(v.string()),
+    lanTemperatureC: v.optional(v.number()), lanHumidityPct: v.optional(v.number()), lanRssi: v.optional(v.number()),
+  },
+  handler: async (ctx, { hardwareId, fingerprint, ...snapshot }) => {
+    if (!/^[0-9a-f]{12}$/.test(hardwareId) || (fingerprint !== undefined && !/^[0-9a-f]{64}$/.test(fingerprint))) {
+      throw new Error("Ungültige Sensoridentität.");
+    }
+    const existing = await ctx.db.query("sensors").withIndex("by_hardware_id", q => q.eq("hardwareId", hardwareId)).unique();
+    if (existing?.fingerprint && fingerprint && existing.fingerprint !== fingerprint) {
+      throw new Error("Der Geräteschlüssel hat sich geändert. Zuordnung vor dem erneuten Koppeln prüfen.");
+    }
+    const update = { ...snapshot, discoveredAt: Date.now(), ...(fingerprint ? { fingerprint } : {}) };
+    if (existing) {
+      await ctx.db.patch(existing._id, update);
+      return existing._id;
+    }
+    return ctx.db.insert("sensors", {
+      ...update, hardwareId, name: `Arbio ESP · ${hardwareId.slice(-6).toUpperCase()}`,
+      ingestKey: crypto.randomUUID().replaceAll("-", ""),
+    });
+  },
+});
+
+export const claim = internalQuery({
+  args: { hardwareId: v.string(), fingerprint: v.string() },
+  handler: async (ctx, { hardwareId, fingerprint }) => {
+    const sensor = await ctx.db.query("sensors").withIndex("by_hardware_id", q => q.eq("hardwareId", hardwareId)).unique();
+    return sensor?.fingerprint === fingerprint ? sensor.ingestKey : null;
+  },
+});
+
 export const list = query({
   args: {},
   handler: async (ctx) => {
@@ -48,7 +82,8 @@ export const list = query({
     return Promise.all(
       sensors.map(async (sensor) => ({
         ...sensor,
-        ingestUrl: ingestUrl(sensor),
+        ingestKey: sensor.hardwareId ? undefined : sensor.ingestKey,
+        ingestUrl: sensor.hardwareId ? undefined : ingestUrl(sensor),
         unit: sensor.unitExternalId ? await unitByExternalId(ctx, sensor.unitExternalId) : null,
         latest: await ctx.db
           .query("sensorReadings")
