@@ -16,6 +16,7 @@ import type * as lib_sensorPayload from "../lib/sensorPayload.js";
 import type * as lib_time from "../lib/time.js";
 import type * as seed from "../seed.js";
 import type * as sensors from "../sensors.js";
+import type * as units from "../units.js";
 
 import type {
   ApiFromModules,
@@ -32,6 +33,7 @@ declare const fullApi: ApiFromModules<{
   "lib/time": typeof lib_time;
   seed: typeof seed;
   sensors: typeof sensors;
+  units: typeof units;
 }>;
 
 /**

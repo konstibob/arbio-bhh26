@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
 import { convexTest } from "convex-test";
-import { api } from "../convex/_generated/api";
+import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 import { parseSensorPayload } from "../convex/lib/sensorPayload";
 
 const modules = {
   "../convex/http.ts": () => import("../convex/http"),
   "../convex/sensors.ts": () => import("../convex/sensors"),
+  "../convex/units.ts": () => import("../convex/units"),
+  "../convex/seed.ts": () => import("../convex/seed"),
   "../convex/_generated/api.js": () => import("../convex/_generated/api.js"),
 };
 
@@ -76,4 +78,43 @@ test("device clocks without real time fall back to the receive time", () => {
     [receivedAt, false],
   ]);
   expect(parseSensorPayload({ internetOk: 1 }, receivedAt)).toMatchObject({ ok: true, readings: [{ internetOk: true }] });
+});
+
+test("readings belong to the apartment the device was in when they arrived", async () => {
+  const { t, sensorId, post } = await registered();
+  const loft = await t.mutation(api.units.create, { name: "Loft 4", city: "Berlin", building: "Neubau" });
+  const studio = await t.mutation(api.units.create, { name: "Studio 1", city: "Wien", building: "Altbau" });
+  expect(loft.externalId).toMatch(/^unt-app-/);
+
+  await t.mutation(api.sensors.assign, { sensorId, unitExternalId: loft.externalId });
+  await post({ internetOk: false });
+  await t.mutation(api.sensors.assign, { sensorId, unitExternalId: studio.externalId });
+  await post({ internetOk: true });
+
+  const [sensor] = await t.query(api.sensors.list, {});
+  expect(sensor!.unit?.name).toBe("Studio 1");
+  const live = await t.query(api.sensors.byUnit, { since: 0 });
+  expect(live.map((u) => [u.unitExternalId, u.readings.map((r) => r.internetOk)])).toEqual([[studio.externalId, [true]]]);
+  const loftHistory = await t.run((ctx) =>
+    ctx.db.query("sensorReadings").withIndex("by_unit_measured", (q) => q.eq("unitExternalId", loft.externalId)).collect(),
+  );
+  expect(loftHistory.map((r) => r.internetOk)).toEqual([false]);
+
+  await expect(t.mutation(api.sensors.assign, { sensorId, unitExternalId: "unt-missing" })).rejects.toThrow("Wohnung");
+  await t.mutation(api.units.remove, { externalId: studio.externalId });
+  expect((await t.query(api.sensors.list, {}))[0]!.unitExternalId).toBeUndefined();
+});
+
+test("the demo reset keeps apartments created in the app", async () => {
+  const t = convexTest({ schema, modules });
+  const { externalId } = await t.mutation(api.units.create, { name: "Eigene Wohnung", city: "Berlin", building: "Neubau" });
+  await t.run((ctx) =>
+    ctx.db.insert("units", {
+      externalId: "unt-demo", ref: "LST-1", name: "Demo", unitType: "studio", propertyName: "Demo", buildingRef: "BLD-1",
+      address: "", city: "Berlin", country: "DE", maxOccupancy: 2,
+    }),
+  );
+  await t.mutation(internal.seed.acquireLock, { token: "reset" });
+  expect((await t.mutation(internal.seed.clearPage, { table: "units", token: "reset", cursor: null, deletedSoFar: 0 })).deleted).toBe(1);
+  expect((await t.query(api.units.list, {})).map((u) => u.externalId)).toEqual([externalId]);
 });

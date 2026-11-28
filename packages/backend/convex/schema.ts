@@ -143,6 +143,8 @@ export default defineSchema({
         instructions: v.optional(v.string()),
       }),
     ),
+    /** In der Web-App angelegt statt aus dem Datenpaket; `bun run seed` lässt sie stehen. */
+    createdInApp: v.optional(v.boolean()),
   })
     .index("by_external_id", ["externalId"])
     .index("by_ref", ["ref"]),
@@ -202,18 +204,29 @@ export default defineSchema({
     name: v.string(),
     /** Zufälliger Teil der Empfangs-URL `/sensors/<ingestKey>`. */
     ingestKey: v.string(),
+    /**
+     * Wohnung, in der das Gerät hängt. Über die feste `externalId` statt der Convex-ID,
+     * weil `bun run seed` die Wohnungen aus dem Datenpaket mit neuen IDs anlegt.
+     */
+    unitExternalId: v.optional(v.string()),
     lastSeenAt: v.optional(v.number()),
-  }).index("by_ingest_key", ["ingestKey"]),
+  })
+    .index("by_ingest_key", ["ingestKey"])
+    .index("by_unit", ["unitExternalId"]),
 
   sensorReadings: defineTable({
     sensorId: v.id("sensors"),
+    /** Wohnung zum Empfangszeitpunkt; bleibt korrekt, wenn das Gerät später umzieht. */
+    unitExternalId: v.optional(v.string()),
     measuredAt: v.number(),
     receivedAt: v.number(),
     internetOk: v.optional(v.boolean()),
     temperatureC: v.optional(v.number()),
     /** Alle weiteren Felder aus dem JSON, unverändert übernommen. */
     extra: v.optional(v.record(v.string(), v.union(v.number(), v.boolean(), v.string()))),
-  }).index("by_sensor_measured", ["sensorId", "measuredAt"]),
+  })
+    .index("by_sensor_measured", ["sensorId", "measuredAt"])
+    .index("by_unit_measured", ["unitExternalId", "measuredAt"]),
 
   /**
    * Fallverantwortung liegt bei `ownerTeamId` und wechselt nur durch eine

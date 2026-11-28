@@ -1,10 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { Plus } from "lucide-react";
+import { useState } from "react";
 
 import { parseListFilters } from "@/domain/search";
 import { useApartments } from "@/domain/store";
+import { AddApartmentDialog } from "@/features/apartments/add-apartment-form";
 import { ApartmentFilters, filterApartments } from "@/features/apartments/apartment-filters";
 import { ApartmentGrid } from "@/features/apartments/apartment-grid";
 import { PageHeader } from "@/ui/page";
+import { Button } from "@/ui/primitives";
 
 export const Route = createFileRoute("/apartments/")({
   validateSearch: parseListFilters,
@@ -16,14 +20,23 @@ function ApartmentsPage() {
   const navigate = Route.useNavigate();
   const all = useApartments();
   const apartments = filterApartments(all, filters);
+  const [adding, setAdding] = useState(false);
 
   return (
     <>
       <PageHeader
-        controls={<ApartmentFilters filters={filters} withCondition onChange={(next) => navigate({ search: next })} />}
+        controls={
+          <>
+            <ApartmentFilters filters={filters} withCondition onChange={(next) => navigate({ search: next })} />
+            <Button variant="ghost" className="py-1" onClick={() => setAdding(true)}>
+              <Plus className="size-3.5" /> Apartment hinzufügen
+            </Button>
+          </>
+        }
         title="Apartments"
         subtitle={apartments.length === all.length ? `${all.length} Apartments` : `${apartments.length} von ${all.length} Apartments`}
       />
+      <AddApartmentDialog open={adding} onClose={() => setAdding(false)} />
       <ApartmentGrid apartments={apartments} from="apartments" filters={filters} />
     </>
   );

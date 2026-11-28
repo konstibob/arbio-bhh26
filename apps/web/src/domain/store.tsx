@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, useReducer, type ReactNode } from "
 
 import { describeCondition, dayStrip, type Condition, type Tone } from "@/features/apartments/condition";
 import { APARTMENTS, DEMO_HORIZON, DEMO_NOW, INITIAL_TICKETS, measurementsFor } from "@/domain/demo-data";
+import { appApartment, isCity, toMeasurements, useLiveData, type LiveUnit } from "@/domain/live";
 import {
   acceptHandover,
   applyClock,
@@ -10,7 +11,7 @@ import {
   orderTechnician,
   recordControlTest,
 } from "@/features/tickets/rules";
-import type { Apartment, Ticket } from "@/domain/types";
+import type { Apartment, Measurement, Ticket } from "@/domain/types";
 import { receivedBy } from "@/features/wlan/wlan";
 
 interface State {
@@ -71,21 +72,42 @@ export interface ApartmentView extends Apartment {
   condition: Condition;
   strip: Tone[];
   openTicket?: Ticket;
+  /** In der App angelegt (Convex) statt Demo-Apartment. */
+  createdInApp: boolean;
+  /** Gesetzt, wenn ein echtes Gerät zugeordnet ist: Zustand kommt dann aus dessen Messungen und der echten Uhr. */
+  live?: { now: number; sensors: LiveUnit["sensors"] };
 }
 
+const NO_DEVICE: Condition = {
+  status: "inaktiv",
+  tone: "idle",
+  label: "Kein Gerät",
+  detail: "Auf der Geräte-Seite ein Gerät zuordnen",
+};
+
+/** Demo-Apartments plus in der App angelegte; mit zugeordnetem Gerät zählen dessen echte Messungen. */
 export function useApartments(): ApartmentView[] {
   const { state } = useSensarbio();
-  return useMemo(
-    () =>
-      APARTMENTS.map((a) => {
-        const measurements = receivedBy(measurementsFor(a.id), state.now);
-        return {
-          ...a,
-          condition: describeCondition(a, measurements, state.now),
-          strip: dayStrip(measurements, state.now),
-          openTicket: state.tickets.find((t) => t.apartmentId === a.id && t.stage !== "abgeschlossen"),
-        };
-      }),
-    [state.now, state.tickets],
-  );
+  const { now: realNow, units, live } = useLiveData();
+  return useMemo(() => {
+    const view = (base: Apartment, createdInApp: boolean): ApartmentView => {
+      const liveUnit = live.get(base.id);
+      const a = liveUnit ? { ...base, monitoringActive: true } : base;
+      const now = liveUnit ? realNow : state.now;
+      const measurements: Measurement[] = liveUnit ? toMeasurements(liveUnit) : receivedBy(measurementsFor(a.id), now);
+      return {
+        ...a,
+        condition: createdInApp && !liveUnit ? NO_DEVICE : describeCondition(a, measurements, now),
+        strip: dayStrip(measurements, now),
+        openTicket: state.tickets.find((t) => t.apartmentId === a.id && t.stage !== "abgeschlossen"),
+        createdInApp,
+        live: liveUnit && { now: realNow, sensors: liveUnit.sensors },
+      };
+    };
+    const created = (units ?? []).filter((u) => u.createdInApp).flatMap((u) => (isCity(u.city) ? [{ ...u, city: u.city }] : []));
+    return [
+      ...APARTMENTS.map((a) => view(a, false)),
+      ...created.map((u) => view(appApartment(u, live.get(u.externalId)), true)),
+    ];
+  }, [state.now, state.tickets, realNow, units, live]);
 }

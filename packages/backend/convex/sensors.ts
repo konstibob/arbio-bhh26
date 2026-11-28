@@ -6,8 +6,22 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import type { QueryCtx } from "./_generated/server";
 
 const DELETE_BATCH = 1000;
+/** Obergrenze je Wohnung und Abfrage; 30 Tage alle 3 Minuten sind 14 400 Messungen. */
+const MAX_UNIT_READINGS = 15_000;
+
+function unitByExternalId(ctx: QueryCtx, externalId: string) {
+  return ctx.db
+    .query("units")
+    .withIndex("by_external_id", (q) => q.eq("externalId", externalId))
+    .unique();
+}
+
+async function checkUnit(ctx: QueryCtx, externalId: string | undefined) {
+  if (externalId !== undefined && !(await unitByExternalId(ctx, externalId))) throw new Error("Wohnung nicht gefunden.");
+}
 
 /** Fehlt nur in Tests; im Deployment setzt Convex die URL selbst. */
 export function ingestUrl(sensor: Doc<"sensors">) {
@@ -15,13 +29,14 @@ export function ingestUrl(sensor: Doc<"sensors">) {
 }
 
 export const register = mutation({
-  args: { name: v.string() },
-  handler: async (ctx, { name }) => {
+  args: { name: v.string(), unitExternalId: v.optional(v.string()) },
+  handler: async (ctx, { name, unitExternalId }) => {
     const trimmed = name.trim();
     if (!trimmed) throw new Error("Bitte einen Namen eingeben.");
     if (trimmed.length > 80) throw new Error("Der Name darf höchstens 80 Zeichen haben.");
+    await checkUnit(ctx, unitExternalId);
     const ingestKey = crypto.randomUUID().replaceAll("-", "");
-    const sensorId = await ctx.db.insert("sensors", { name: trimmed, ingestKey });
+    const sensorId = await ctx.db.insert("sensors", { name: trimmed, ingestKey, unitExternalId });
     return { sensorId, ingestUrl: ingestUrl((await ctx.db.get(sensorId))!) };
   },
 });
@@ -34,12 +49,57 @@ export const list = query({
       sensors.map(async (sensor) => ({
         ...sensor,
         ingestUrl: ingestUrl(sensor),
+        unit: sensor.unitExternalId ? await unitByExternalId(ctx, sensor.unitExternalId) : null,
         latest: await ctx.db
           .query("sensorReadings")
           .withIndex("by_sensor_measured", (q) => q.eq("sensorId", sensor._id))
           .order("desc")
           .first(),
       })),
+    );
+  },
+});
+
+/** Gerät einer Wohnung zuordnen; ohne `unitExternalId` wird es frei. Alte Messungen bleiben bei ihrer Wohnung. */
+export const assign = mutation({
+  args: { sensorId: v.id("sensors"), unitExternalId: v.optional(v.string()) },
+  handler: async (ctx, { sensorId, unitExternalId }) => {
+    await checkUnit(ctx, unitExternalId);
+    await ctx.db.patch(sensorId, { unitExternalId });
+  },
+});
+
+/**
+ * Messungen je Wohnung mit zugeordnetem Gerät, ab `since`. Ohne `unitExternalId`
+ * alle solchen Wohnungen (Übersicht), sonst nur die eine (Detailseite).
+ */
+export const byUnit = query({
+  args: { since: v.number(), unitExternalId: v.optional(v.string()) },
+  handler: async (ctx, { since, unitExternalId }) => {
+    const all = await ctx.db.query("sensors").collect();
+    const names = new Map(all.map((s) => [s._id, s.name]));
+    const sensors = all.filter((s) => s.unitExternalId !== undefined && (!unitExternalId || s.unitExternalId === unitExternalId));
+    const units = [...new Set(sensors.map((s) => s.unitExternalId!))];
+    return Promise.all(
+      units.map(async (unit) => {
+        const readings = await ctx.db
+          .query("sensorReadings")
+          .withIndex("by_unit_measured", (q) => q.eq("unitExternalId", unit).gte("measuredAt", since))
+          .order("desc")
+          .take(MAX_UNIT_READINGS);
+        return {
+          unitExternalId: unit,
+          sensors: sensors.filter((s) => s.unitExternalId === unit).map((s) => ({ _id: s._id, name: s.name, lastSeenAt: s.lastSeenAt })),
+          readings: readings.map((r) => ({
+            _id: r._id,
+            sensorName: names.get(r.sensorId) ?? "Gelöschtes Gerät",
+            measuredAt: r.measuredAt,
+            receivedAt: r.receivedAt,
+            internetOk: r.internetOk,
+            temperatureC: r.temperatureC,
+          })),
+        };
+      }),
     );
   },
 });
@@ -111,7 +171,7 @@ export const ingest = internalMutation({
           continue;
         }
       }
-      await ctx.db.insert("sensorReadings", { sensorId: sensor._id, receivedAt, ...reading });
+      await ctx.db.insert("sensorReadings", { sensorId: sensor._id, unitExternalId: sensor.unitExternalId, receivedAt, ...reading });
       accepted++;
     }
     await ctx.db.patch(sensor._id, { lastSeenAt: receivedAt });

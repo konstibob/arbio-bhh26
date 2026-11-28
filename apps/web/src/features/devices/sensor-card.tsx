@@ -1,17 +1,21 @@
 import { api } from "@my-better-t-app/backend/convex/_generated/api";
 import type { Doc } from "@my-better-t-app/backend/convex/_generated/dataModel";
 import { cn } from "@my-better-t-app/ui/lib/utils";
+import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { Check, Copy, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import type { UnitRow } from "@/domain/live";
 import type { Tone } from "@/features/apartments/condition";
 import { formatDateTime, formatDuration } from "@/domain/format";
 import { HEARTBEAT_TIMEOUT } from "@/features/wlan/wlan";
 import { Button, Card, Dot, KeyValue, MonoLabel } from "@/ui/primitives";
 
-type Sensor = Doc<"sensors"> & { ingestUrl: string; latest: Doc<"sensorReadings"> | null };
+import { UnitSelect } from "./unit-select";
+
+type Sensor = Doc<"sensors"> & { ingestUrl: string; unit: Doc<"units"> | null; latest: Doc<"sensorReadings"> | null };
 
 const EXAMPLE_BODY = '{"internetOk": true, "temperatureC": 21.4}';
 
@@ -72,8 +76,9 @@ function ReadingsTable({ sensorId }: { sensorId: Sensor["_id"] }) {
 }
 
 /** Ein registriertes Gerät: Empfangs-URL, letzter Stand und die neuesten Messungen. */
-export function SensorCard({ sensor, now }: { sensor: Sensor; now: number }) {
+export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: UnitRow[] | undefined; now: number }) {
   const remove = useMutation(api.sensors.remove);
+  const assign = useMutation(api.sensors.assign);
   const [showReadings, setShowReadings] = useState(false);
   const [sending, setSending] = useState(false);
 
@@ -96,6 +101,15 @@ export function SensorCard({ sensor, now }: { sensor: Sensor; now: number }) {
       toast.error("Server nicht erreichbar");
     } finally {
       setSending(false);
+    }
+  };
+
+  const changeUnit = async (unitExternalId: string | undefined) => {
+    try {
+      await assign({ sensorId: sensor._id, unitExternalId });
+      toast.success(unitExternalId ? "Wohnung zugeordnet" : "Zuordnung entfernt");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Zuordnen fehlgeschlagen");
     }
   };
 
@@ -124,6 +138,24 @@ export function SensorCard({ sensor, now }: { sensor: Sensor; now: number }) {
 
         <KeyValue
           rows={[
+            {
+              label: "Wohnung",
+              value: (
+                <div className="flex items-center gap-3">
+                  <UnitSelect units={units} value={sensor.unitExternalId} onChange={changeUnit} className="py-1 text-[13px]" />
+                  {sensor.unit && (
+                    <Link
+                      to="/apartments/$apartmentId"
+                      params={{ apartmentId: sensor.unit.externalId }}
+                      search={{ from: "apartments" }}
+                      className="text-[13px] text-sa-muted hover:text-sa-ink"
+                    >
+                      Öffnen
+                    </Link>
+                  )}
+                </div>
+              ),
+            },
             { label: "Zuletzt gesehen", value: sensor.lastSeenAt ? formatDateTime(sensor.lastSeenAt) : "Noch nie" },
             {
               label: "Internettest",

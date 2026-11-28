@@ -626,8 +626,10 @@ export const clearPage = internalMutation({
   handler: async (ctx, { table, token, cursor, deletedSoFar }) => {
     if (!TABLES.includes(table as TableNames)) throw new Error(`Keine Seed-Tabelle: ${table}`);
     const page = await ctx.db.query(table as TableNames).paginate({ numItems: BATCH_SIZE, cursor });
-    await touchLock(ctx, token, `Lösche ${table}: ${deletedSoFar + page.page.length} Einträge entfernt`);
-    await Promise.all(page.page.map((doc) => ctx.db.delete(doc._id)));
-    return { deleted: page.page.length, cursor: page.continueCursor, done: page.isDone };
+    // In der App angelegte Wohnungen gehören nicht zur Demo und bleiben stehen.
+    const doomed = page.page.filter((doc) => !(table === "units" && "createdInApp" in doc && doc.createdInApp));
+    await touchLock(ctx, token, `Lösche ${table}: ${deletedSoFar + doomed.length} Einträge entfernt`);
+    await Promise.all(doomed.map((doc) => ctx.db.delete(doc._id)));
+    return { deleted: doomed.length, cursor: page.continueCursor, done: page.isDone };
   },
 });

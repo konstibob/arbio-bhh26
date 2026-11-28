@@ -91,7 +91,7 @@ All commands listed below run from the project root. Package-specific commands a
 
 ## Connecting real devices
 
-Real sensors are registered on the **Geräte** page (`/devices`) with just a name. Each device gets its own URL, `https://<deployment>.convex.site/sensors/<key>`, shown on the page with a copy button. Anyone who knows the URL can send data, so there is no other secret. Deleting the device on the page invalidates the URL.
+Real sensors are registered on the **Geräte** page (`/devices`) with a name and, optionally, the apartment they are installed in. The apartment can be changed later on the same page. New apartments can be added on the **Apartments** page with "Apartment hinzufügen". An apartment with a device assigned shows that device's live measurements instead of demo data. Each device gets its own URL, `https://<deployment>.convex.site/sensors/<key>`, shown on the page with a copy button. Anyone who knows the URL can send data, so there is no other secret. Deleting the device on the page invalidates the URL.
 
 Send measurements as an HTTP `POST` with a JSON body. The `Content-Type` header is optional:
 
@@ -124,7 +124,7 @@ int sendReading(bool internetOk, float temperatureC) {
 }
 ```
 
-Registered devices live in the `sensors` and `sensorReadings` tables. `bun run seed` does not touch them.
+Registered devices live in the `sensors` and `sensorReadings` tables. Each reading stores the apartment the device was assigned to when it arrived, so moving a device does not rewrite history. Devices reference apartments by their stable `externalId`. `bun run seed` does not touch devices, readings or apartments created in the app, and assignments to imported apartments survive a reset.
 
 ## Deployment
 
