@@ -1,19 +1,27 @@
+import { cn } from "@my-better-t-app/ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { OCCUPANCY_LABEL } from "@/domain/format";
 import type { ListFilters, ListOrigin } from "@/domain/search";
 import type { ApartmentView } from "@/domain/store";
 import { ticketSummary } from "@/features/apartments/condition";
-import { SensorStatus } from "@/features/devices/sensor-status";
+import { SensorIndicator, SensorRefreshButton, SensorStatus } from "@/features/devices/sensor-status";
 import { DayStrip } from "@/ui/primitives";
 
-export function ApartmentHealth({ apartment }: { apartment: ApartmentView }) {
+export function ApartmentHealth({ apartment, inlineHeader = false }: { apartment: ApartmentView; inlineHeader?: boolean }) {
   if (!apartment.healthRows.length) return <span className="text-[13px] text-sa-muted">
     {apartment.live ? "Sensordaten werden geladen …" : "Kein Sensor zugeordnet"}
   </span>;
+  const singleInHeader = inlineHeader && apartment.healthRows.length === 1;
   return <div className="grid gap-2">
     {apartment.healthRows.map(row => <div key={row.id}>
       {apartment.healthRows.length > 1 && <div className="mb-1 text-xs text-sa-muted">{row.name}</div>}
-      <SensorStatus health={row.health} hardwareId={row.hardwareId} demo={row.demo} />
+      <SensorStatus
+        health={row.health}
+        hardwareId={row.hardwareId}
+        demo={row.demo}
+        showIndicator={!singleInHeader}
+        showRefresh={!singleInHeader}
+      />
     </div>)}
   </div>;
 }
@@ -21,13 +29,28 @@ export function ApartmentHealth({ apartment }: { apartment: ApartmentView }) {
 export function ApartmentTile({ apartment: a, from, filters }: {
   apartment: ApartmentView; from: ListOrigin; filters: ListFilters;
 }) {
-  return <article className="relative flex min-w-0 flex-col gap-3 rounded-2xl bg-sa-card p-4">
-    <div className="flex items-baseline justify-between gap-2">
-      <Link to="/apartments/$apartmentId" params={{ apartmentId: a.id }} search={{ ...filters, from }}
-        className="text-[17px] leading-tight tracking-tight after:absolute after:inset-0 after:rounded-2xl hover:underline">{a.name}</Link>
-      <span className="shrink-0 text-xs text-sa-muted">{a.live ? "Live" : !a.createdInApp && "Demo"}</span>
+  const badge = a.live ? "Live" : !a.createdInApp ? "Demo" : null;
+  const single = a.healthRows.length === 1 ? a.healthRows[0] : undefined;
+  return <article className="relative flex min-w-0 flex-col gap-3.5 rounded-2xl bg-sa-card p-4 transition-shadow hover:shadow-[0_8px_30px_-12px_rgba(0,0,0,0.12)]">
+    <div className="flex items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-1.5">
+        {single && <SensorIndicator sending={single.health.sending} />}
+        <Link to="/apartments/$apartmentId" params={{ apartmentId: a.id }} search={{ ...filters, from }}
+          className="truncate text-[16px] leading-snug tracking-tight after:absolute after:inset-0 after:rounded-2xl hover:underline">{a.name}</Link>
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        {badge && (
+          <span className={cn(
+            "rounded-full px-2 py-0.5 text-[11px] font-medium",
+            a.live ? "bg-sa-green-soft text-[#248448]" : "bg-sa-bg text-sa-muted",
+          )}>
+            {badge}
+          </span>
+        )}
+        {single && <SensorRefreshButton hardwareId={single.hardwareId} demo={single.demo} size="sm" />}
+      </div>
     </div>
-    <ApartmentHealth apartment={a} />
+    <ApartmentHealth apartment={a} inlineHeader />
     <DayStrip cells={a.strip} />
     <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-sa-muted">
       {!a.createdInApp && <span>{OCCUPANCY_LABEL[a.occupancy]}</span>}

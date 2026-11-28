@@ -3,7 +3,7 @@ import { api } from "@my-better-t-app/backend/convex/_generated/api";
 import { useQuery } from "convex/react";
 import { useNow } from "@/domain/live";
 import { sensorHealth } from "@/features/devices/sensor-health";
-import { SensorStatus } from "@/features/devices/sensor-status";
+import { SensorIndicator, SensorRefreshButton, SensorStatus } from "@/features/devices/sensor-status";
 import { ArrowRight } from "lucide-react";
 
 import { parseListFilters } from "@/domain/search";
@@ -40,14 +40,23 @@ function OverviewPage() {
         title="Übersicht"
       />
       <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-3">
-        {unassigned.map(s => <article key={s._id} className="grid content-start gap-3 rounded-2xl bg-sa-card p-4">
-          <div className="flex items-baseline justify-between gap-2">
-            <Link to="/devices" className="text-[17px] tracking-tight hover:underline">{s.name}</Link>
-            <span className="text-xs text-sa-muted">Live</span>
-          </div>
-          <SensorStatus health={sensorHealth(s, now)} hardwareId={s.hardwareId} />
-          <Link to="/devices" className="w-fit text-xs text-sa-muted hover:underline">Wohnung zuordnen</Link>
-        </article>)}
+        {unassigned.map(s => {
+          const health = sensorHealth(s, now);
+          return <article key={s._id} className="grid content-start gap-3.5 rounded-2xl bg-sa-card p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <SensorIndicator sending={health.sending} />
+                <Link to="/devices" className="truncate text-[16px] leading-snug tracking-tight hover:underline">{s.name}</Link>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <span className="rounded-full bg-sa-green-soft px-2 py-0.5 text-[11px] font-medium text-[#248448]">Live</span>
+                <SensorRefreshButton hardwareId={s.hardwareId} size="sm" />
+              </div>
+            </div>
+            <SensorStatus health={health} hardwareId={s.hardwareId} showIndicator={false} showRefresh={false} />
+            <Link to="/devices" className="w-fit text-xs text-sa-muted hover:underline">Wohnung zuordnen</Link>
+          </article>;
+        })}
         {visible.map((a) => (
           <ApartmentTile key={a.id} apartment={a} from="uebersicht" filters={filters} />
         ))}
