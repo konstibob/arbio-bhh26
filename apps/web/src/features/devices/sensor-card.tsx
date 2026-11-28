@@ -41,7 +41,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
 }
 
 function ReadingsTable({ sensorId }: { sensorId: Sensor["_id"] }) {
-  const rows = useQuery(api.sensors.readings, { sensorId, limit: 100 });
+  const rows = useQuery(api.sensors.readings, { sensorId, limit: 100, includeLan: true });
   if (rows === undefined) return <p className="px-4 py-3 text-[13px] text-sa-muted">Lade Messungen …</p>;
   if (rows.length === 0) return <p className="px-4 py-3 text-[13px] text-sa-muted">Noch keine Messungen.</p>;
   return (
@@ -49,7 +49,7 @@ function ReadingsTable({ sensorId }: { sensorId: Sensor["_id"] }) {
       <table className="w-full text-[13px]">
         <thead className="sticky top-0 bg-sa-card text-left font-mono text-[11px] tracking-wide text-sa-muted uppercase">
           <tr className="border-b border-sa-line">
-            <th className="px-4 py-2 font-normal">Messzeit</th>
+            <th className="px-4 py-2 font-normal">Messung / Abruf</th>
             <th className="px-4 py-2 font-normal">Empfangen</th>
             <th className="px-4 py-2 font-normal">Internettest</th>
             <th className="px-4 py-2 font-normal">Temperatur</th>
@@ -59,7 +59,11 @@ function ReadingsTable({ sensorId }: { sensorId: Sensor["_id"] }) {
         <tbody>
           {rows.map((r) => (
             <tr key={r._id} className="border-b border-sa-line/70 last:border-b-0">
-              <td className="px-4 py-1.5">{formatDateTime(r.measuredAt)}</td>
+              <td className="px-4 py-1.5">
+                {formatDateTime(r.measuredAt ?? r.observedAt)}
+                {r.source === "lan" && <span className="block text-[11px] text-sa-muted"
+                  title="Zeit der Antwort im WLAN. Der ESP aktualisiert seine Klimawerte einmal pro Minute.">WLAN-Abruf</span>}
+              </td>
               <td className="px-4 py-1.5 text-sa-muted">{formatDateTime(r.receivedAt)}</td>
               <td className={cn("px-4 py-1.5", r.internetOk === false && "font-medium text-sa-red", r.internetOk && "text-[#2f6634]")}>
                 {r.internetOk === undefined ? "–" : r.internetOk ? "Erfolgreich" : "Fehlgeschlagen"}
@@ -201,7 +205,8 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
                 </div>
               ),
             },
-            { label: "Zuletzt gesehen", value: (sensor.lastSeenAt || sensor.discoveredAt) ? formatDateTime(Math.max(sensor.lastSeenAt ?? 0, sensor.discoveredAt ?? 0)) : "Noch nie" },
+            { label: "Letzter Cloud-Upload", value: sensor.lastSeenAt ? formatDateTime(sensor.lastSeenAt) : "Noch keiner" },
+            { label: "Letzte Antwort im WLAN", value: sensor.discoveredAt ? formatDateTime(sensor.discoveredAt) : "Noch keine", hidden: !sensor.hardwareId },
             {
               label: "Internettest",
               value: latest?.internetOk === undefined ? "–" : latest.internetOk ? "Erfolgreich" : "Fehlgeschlagen",

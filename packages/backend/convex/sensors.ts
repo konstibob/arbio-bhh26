@@ -47,8 +47,9 @@ export const foundNearby = mutation({
   args: {
     hardwareId: v.string(), fingerprint: v.optional(v.string()),
     lanTemperatureC: v.optional(v.number()), lanHumidityPct: v.optional(v.number()), lanRssi: v.optional(v.number()),
+    observedAt: v.optional(v.number()),
   },
-  handler: async (ctx, { hardwareId, fingerprint, ...snapshot }) => {
+  handler: async (ctx, { hardwareId, fingerprint, observedAt, ...snapshot }) => {
     if (!/^[0-9a-f]{12}$/.test(hardwareId) || (fingerprint !== undefined && !/^[0-9a-f]{64}$/.test(fingerprint))) {
       throw new Error("Ungültige Sensoridentität.");
     }
@@ -56,9 +57,25 @@ export const foundNearby = mutation({
     if (existing?.fingerprint && fingerprint && existing.fingerprint !== fingerprint) {
       throw new Error("Der Geräteschlüssel hat sich geändert. Zuordnung vor dem erneuten Koppeln prüfen.");
     }
-    const update = { ...snapshot, discoveredAt: Date.now(), ...(fingerprint ? { fingerprint } : {}) };
+    if (observedAt !== undefined) {
+      if (!existing || (existing.fingerprint && existing.fingerprint !== fingerprint)) throw new Error("Gerät erneut suchen.");
+      if (!Number.isSafeInteger(observedAt) || observedAt <= 0 || observedAt > Date.now() + 60_000 ||
+          snapshot.lanRssi === undefined || !Number.isFinite(snapshot.lanRssi)) throw new Error("Ungültiger WLAN-Abruf.");
+      const previous = await ctx.db.query("sensorLanReadings")
+        .withIndex("by_sensor_observed", q => q.eq("sensorId", existing._id).eq("observedAt", observedAt)).unique();
+      if (previous) return existing._id;
+      await ctx.db.insert("sensorLanReadings", {
+        sensorId: existing._id, observedAt, rssi: snapshot.lanRssi,
+        temperatureC: snapshot.lanTemperatureC, humidityPct: snapshot.lanHumidityPct,
+      });
+      // Ein langsamer Abruf darf gespeichert werden, aber keinen neueren Gerätestatus überschreiben.
+      if (observedAt < (existing.discoveredAt ?? 0)) return existing._id;
+    }
+    const update = { ...snapshot, discoveredAt: observedAt ?? Date.now(), ...(fingerprint ? { fingerprint } : {}) };
     if (existing) {
-      await ctx.db.patch(existing._id, update);
+      await ctx.db.patch(existing._id, observedAt === undefined ? update : {
+        ...update, lanTemperatureC: snapshot.lanTemperatureC, lanHumidityPct: snapshot.lanHumidityPct,
+      });
       return existing._id;
     }
     return ctx.db.insert("sensors", {
@@ -153,13 +170,22 @@ export const byUnit = query({
 });
 
 export const readings = query({
-  args: { sensorId: v.id("sensors"), limit: v.optional(v.number()) },
-  handler: async (ctx, { sensorId, limit = 100 }) => {
+  args: { sensorId: v.id("sensors"), limit: v.optional(v.number()), includeLan: v.optional(v.boolean()) },
+  handler: async (ctx, { sensorId, limit = 100, includeLan = false }) => {
     const sensor = await ctx.db.get(sensorId);
-    const rows = await ctx.db.query("sensorReadings")
-      .withIndex("by_sensor_measured", q => q.eq("sensorId", sensorId))
-      .order("desc").take(Math.min(Math.max(1, limit), 500));
-    return rows.map(row => ({ ...row, temperatureC: temperatureForDisplay(row.temperatureC, sensor) }));
+    const count = Math.min(Math.max(1, limit), 500);
+    const [uploads, direct] = await Promise.all([
+      ctx.db.query("sensorReadings").withIndex("by_sensor_measured", q => q.eq("sensorId", sensorId)).order("desc").take(count),
+      includeLan ? ctx.db.query("sensorLanReadings").withIndex("by_sensor_observed", q => q.eq("sensorId", sensorId)).order("desc").take(count) : [],
+    ]);
+    return [
+      ...uploads.map(row => ({ ...row, source: "upload" as const, observedAt: undefined })),
+      ...direct.map(row => ({
+        ...row, source: "lan" as const, measuredAt: undefined, receivedAt: row._creationTime,
+        internetOk: undefined, extra: { rssi: row.rssi, humidityPct: row.humidityPct },
+      })),
+    ].sort((a, b) => (b.measuredAt ?? b.observedAt) - (a.measuredAt ?? a.observedAt) || b.receivedAt - a.receivedAt)
+      .slice(0, count).map(row => ({ ...row, temperatureC: temperatureForDisplay(row.temperatureC, sensor) }));
   },
 });
 
@@ -179,8 +205,11 @@ export const deleteReadings = internalMutation({
       .query("sensorReadings")
       .withIndex("by_sensor_measured", (q) => q.eq("sensorId", sensorId))
       .take(DELETE_BATCH);
-    await Promise.all(page.map((r) => ctx.db.delete(r._id)));
-    if (page.length === DELETE_BATCH) await ctx.scheduler.runAfter(0, internal.sensors.deleteReadings, { sensorId });
+    const direct = await ctx.db.query("sensorLanReadings")
+      .withIndex("by_sensor_observed", q => q.eq("sensorId", sensorId)).take(DELETE_BATCH);
+    await Promise.all([...page, ...direct].map(r => ctx.db.delete(r._id)));
+    if (page.length === DELETE_BATCH || direct.length === DELETE_BATCH)
+      await ctx.scheduler.runAfter(0, internal.sensors.deleteReadings, { sensorId });
   },
 });
 

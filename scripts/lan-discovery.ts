@@ -11,6 +11,7 @@ export interface NearbySensor {
   lanTemperatureC?: number;
   lanHumidityPct?: number;
   lanRssi?: number;
+  observedAt?: number;
 }
 
 const exec = promisify(execFile);
@@ -50,9 +51,10 @@ async function legacyMac(ip: string) {
   return match?.[1]?.split(":").map(b => b.toLowerCase().padStart(2, "0")).join("");
 }
 
-async function inspect(ip: string, legacy: boolean): Promise<NearbySensor | undefined> {
+async function inspect(ip: string, legacy: boolean, target?: string): Promise<NearbySensor | undefined> {
   if (!onLink(ip)) return;
   const live = await jsonAt(ip, "/api/live");
+  const observedAt = Date.now();
   if (!live || !Number.isFinite(live.rssi_dbm) || !("temperature_c" in live) || !("humidity_pct" in live)) return;
   let hardwareId: string | undefined;
   let fingerprint: string | undefined;
@@ -67,18 +69,26 @@ async function inspect(ip: string, legacy: boolean): Promise<NearbySensor | unde
   if (!hardwareId || !/^[0-9a-f]{12}$/.test(hardwareId)) return;
   const raw = "temperature_raw_c" in live ? live.temperature_raw_c : live.temperature_c;
   return { hardwareId, fingerprint, lanRssi: live.rssi_dbm,
+    ...(hardwareId === target ? { observedAt } : {}),
     lanTemperatureC: Number.isFinite(raw) ? raw : undefined,
     lanHumidityPct: Number.isFinite(live.humidity_pct) ? live.humidity_pct : undefined };
 }
 
-/** Browse the Arbio service plus the single hostname of the original bench firmware. */
+/** Use the sensor's known hostname as well as Bonjour service announcements. */
 export async function discoverNearby(target?: string): Promise<NearbySensor[]> {
   if (target && !/^[0-9a-f]{12}$/.test(target)) return [];
   const dns = new Bonjour();
   const candidates = new Map<string, Promise<NearbySensor | undefined>>();
+  let active = true;
+  let finish: () => void;
+  const done = new Promise<void>(resolve => { finish = resolve; });
   function add(ip: string, legacy: boolean) {
+    if (!active) return;
     const key = ip + (legacy ? ":legacy" : ":v1");
-    if (!candidates.has(key)) candidates.set(key, inspect(ip, legacy).catch(() => undefined));
+    if (candidates.has(key)) return;
+    const reading = inspect(ip, legacy, target).catch(() => undefined);
+    candidates.set(key, reading);
+    if (target) void reading.then(hit => { if (hit?.hardwareId === target && hit.fingerprint) finish(); });
   }
   const browser = dns.find({ type: "arbio-sensor", protocol: "tcp" }, s => {
     if (s.port !== 80) return;
@@ -89,11 +99,16 @@ export async function discoverNearby(target?: string): Promise<NearbySensor[]> {
     if (s.port === 80 && s.host.toLowerCase().replace(/\.$/, "") === "arbio-test.local")
       for (const ip of s.addresses ?? []) add(ip, true);
   });
-  // macOS may already have the host in its Bonjour cache before a new browse starts.
-  let active = true;
-  void lookup("arbio-test.local", { family: 4 }).then(r => { if (active) add(r.address, true); }).catch(() => {});
-  try { await new Promise(resolve => setTimeout(resolve, 4000)); }
-  finally { active = false; browser.stop(); old.stop(); dns.destroy(); }
+  function resolveHost(name: string, legacy = false) {
+    void lookup(name, { family: 4 }).then(r => add(r.address, legacy)).catch(() => {});
+  }
+  if (target) resolveHost(`arbio-${target.slice(-6)}.local`);
+  // The firmware sets this DHCP hostname before joining Wi-Fi.
+  resolveHost("arbio-test");
+  resolveHost("arbio-test.local", true);
+  const timeout = setTimeout(() => finish(), 4000);
+  try { await done; }
+  finally { clearTimeout(timeout); active = false; browser.stop(); old.stop(); dns.destroy(); }
   const devices = new Map<string, NearbySensor>();
   for (const hit of await Promise.all(candidates.values())) {
     if (hit && (!target || hit.hardwareId === target) && (!devices.has(hit.hardwareId) || hit.fingerprint)) devices.set(hit.hardwareId, hit);

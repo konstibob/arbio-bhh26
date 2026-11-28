@@ -236,6 +236,15 @@ export default defineSchema({
     .index("by_sensor_measured", ["sensorId", "measuredAt"])
     .index("by_unit_measured", ["unitExternalId", "measuredAt"]),
 
+  /** Direkte Antworten im WLAN. Den Zeitpunkt der DHT-Messung kennt nur der ESP. */
+  sensorLanReadings: defineTable({
+    sensorId: v.id("sensors"),
+    observedAt: v.number(),
+    temperatureC: v.optional(v.number()),
+    humidityPct: v.optional(v.number()),
+    rssi: v.number(),
+  }).index("by_sensor_observed", ["sensorId", "observedAt"]),
+
   /**
    * Fallverantwortung liegt bei `ownerTeamId` und wechselt nur durch eine
    * angenommene Übergabe. Gastkontakt läuft parallel über `guestContactTeamId`.

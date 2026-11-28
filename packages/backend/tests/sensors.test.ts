@@ -190,3 +190,38 @@ test("the reference sensor offset applies once to LAN, detail, latest and apartm
   await expect(t.mutation(api.sensors.setTemperatureOffset, { sensorId, offsetC: NaN })).rejects.toThrow();
   expect((await t.run(ctx => ctx.db.query("sensorReadings").first()))?.temperatureC).toBe(27.5);
 });
+
+test("a manual Wi-Fi refresh appears in device history without counting as a cloud upload", async () => {
+  const t = convexTest({ schema, modules });
+  const identity = { hardwareId: "aca704c1ed30", fingerprint: "af".repeat(32) };
+  const sample = { ...identity, lanTemperatureC: 27.5, lanHumidityPct: 40, lanRssi: -52 };
+  const sensorId = await t.mutation(api.sensors.foundNearby, sample);
+  const sensor = (await t.run(ctx => ctx.db.get(sensorId)))!;
+  const unit = await t.mutation(api.units.create, { name: "Probe", building: "Haus", city: "Berlin" });
+  await t.mutation(api.sensors.assign, { sensorId, unitExternalId: unit.externalId });
+  const start = Date.now() - 10_000;
+  await t.mutation(internal.sensors.ingest, {
+    ingestKey: sensor.ingestKey, receivedAt: start,
+    readings: [{ measuredAt: start, hasDeviceTime: true, internetOk: false }],
+  });
+  const history = () => t.query(api.sensors.readings, { sensorId, includeLan: true });
+  expect(await history()).toHaveLength(1);
+  for (const observedAt of [start + 1000, start + 2000, start + 1000]) {
+    await t.mutation(api.sensors.foundNearby, { ...sample, observedAt });
+  }
+  await expect(t.mutation(api.sensors.foundNearby, { ...sample, fingerprint: "aa".repeat(32), observedAt: start + 3000 })).rejects.toThrow();
+  const rows = await history();
+  expect(rows).toHaveLength(3);
+  expect(rows[0]).toMatchObject({ source: "lan", observedAt: start + 2000, temperatureC: 22.5, extra: { humidityPct: 40, rssi: -52 } });
+  expect(rows[0]!.receivedAt).toBeGreaterThanOrEqual(start + 2000);
+  expect(rows[0]!.measuredAt).toBeUndefined();
+  expect(rows[0]!.internetOk).toBeUndefined();
+  expect(rows[1]).toMatchObject({ source: "lan", observedAt: start + 1000 });
+  expect(rows[2]).toMatchObject({ source: "upload", measuredAt: start });
+  expect(await t.query(api.sensors.readings, { sensorId })).toHaveLength(1);
+  expect((await t.query(api.sensors.list, {}))[0]!.lastSeenAt).toBe(start);
+  expect((await t.query(api.sensors.byUnit, { since: 0 }))[0]!.readings).toHaveLength(1);
+  await t.mutation(api.sensors.remove, { sensorId });
+  await t.finishAllScheduledFunctions(() => {});
+  expect(await history()).toHaveLength(0);
+});
