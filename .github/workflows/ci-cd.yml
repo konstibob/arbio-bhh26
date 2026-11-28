@@ -38,6 +38,7 @@ jobs:
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
       VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+      VERCEL_PRODUCTION_URL: https://arbio-bhh26.vercel.app
     steps:
       - name: Check deployment configuration
         run: |
@@ -73,12 +74,11 @@ jobs:
         run: |
           # Explicit IDs avoid the user lookup performed by --scope. Team-scoped
           # tokens can deploy this project without access to the user endpoint.
-          bunx vercel@67.0.0 deploy --prebuilt --prod --yes --json \
-            --token "$VERCEL_TOKEN" > "$RUNNER_TEMP/vercel-deployment.json"
-          url="$(jq -er '.deployment.productionUrl' "$RUNNER_TEMP/vercel-deployment.json")"
-          echo "Deployed to $url"
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "### Deployed to Vercel: $url" >> "$GITHUB_STEP_SUMMARY"
+          bunx vercel@67.0.0 deploy --prebuilt --prod --yes --token "$VERCEL_TOKEN"
+          # The CLI waits for publication. Check the stable production alias
+          # without depending on its platform-specific console output format.
+          echo "url=$VERCEL_PRODUCTION_URL" >> "$GITHUB_OUTPUT"
+          echo "### Deployed to Vercel: $VERCEL_PRODUCTION_URL" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check production backend
         working-directory: packages/backend
