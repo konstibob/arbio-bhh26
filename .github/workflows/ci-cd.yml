@@ -2,7 +2,6 @@ name: CI/CD
 
 on:
   push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -70,6 +69,7 @@ jobs:
           JSON
 
       - name: Deploy to Vercel
+        id: vercel
         run: |
           scope_args=()
           if [ -n "$VERCEL_SCOPE" ]; then scope_args=(--scope "$VERCEL_SCOPE"); fi
@@ -77,4 +77,18 @@ jobs:
             --project "$VERCEL_PROJECT" --create-if-missing \
             --token "$VERCEL_TOKEN" "${scope_args[@]}")"
           echo "Deployed to $url"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "### Deployed to Vercel: $url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check production backend
+        working-directory: packages/backend
+        run: bunx convex run healthCheck:get
+
+      - name: Check deployed frontend and SPA routing
+        env:
+          DEPLOYMENT_URL: ${{ steps.vercel.outputs.url }}
+        run: |
+          for path in / /tickets; do
+            curl --fail --silent --show-error --retry 5 --retry-all-errors \
+              "$DEPLOYMENT_URL$path" | grep -q '<div id="root"></div>'
+          done
