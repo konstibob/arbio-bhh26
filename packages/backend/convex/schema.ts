@@ -201,6 +201,7 @@ export default defineSchema({
    * sie nie löscht. Wer die Empfangs-URL kennt, darf senden; es gibt kein weiteres Secret.
    */
   sensors: defineTable({
+    temperatureOffsetC: v.optional(v.number()),
     hardwareId: v.optional(v.string()),
     fingerprint: v.optional(v.string()),
     discoveredAt: v.optional(v.number()),

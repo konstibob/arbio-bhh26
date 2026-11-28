@@ -2,8 +2,14 @@ import offsets from "./temperatureOffsets.json";
 
 const offsetByDevice: Readonly<Record<string, number>> = offsets;
 
-export function temperatureForDisplay(raw: number | undefined, hardwareId?: string) {
+type Calibration = { hardwareId?: string; temperatureOffsetC?: number };
+
+export function effectiveOffset(sensor?: Calibration | null) {
+  return sensor?.temperatureOffsetC ?? (sensor?.hardwareId ? offsetByDevice[sensor.hardwareId] : undefined) ?? 0;
+}
+
+export function temperatureForDisplay(raw: number | undefined, sensor?: Calibration | null) {
   if (raw === undefined) return undefined;
-  const offset = hardwareId && offsetByDevice[hardwareId];
+  const offset = effectiveOffset(sensor);
   return offset ? Math.round((raw + offset) * 10) / 10 : raw;
 }

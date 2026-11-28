@@ -52,7 +52,10 @@ http.route({
       readings: parsed.readings,
     });
     if (!result) return unknownDevice();
-    return json(200, { ok: true, ...result });
+    const { offsetC, ...receipt } = result;
+    const response = json(200, { ok: true, ...receipt });
+    response.headers.set("X-Arbio-Temperature-Offset-C", String(offsetC));
+    return response;
   }),
 });
 

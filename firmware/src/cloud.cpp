@@ -1,4 +1,6 @@
 #include "cloud.h"
+#include "temperature_offset.h"
+#include <atomic>
 #include <HTTPClient.h>
 #include <Preferences.h>
 #include <WiFi.h>
@@ -21,6 +23,8 @@ constexpr size_t capacity = 12;
 String id, secret, fingerprint, key;
 portMUX_TYPE climateLock = portMUX_INITIALIZER_UNLOCKED;
 float temp = NAN, rh = NAN;
+std::atomic<float> displayOffset{0.0f};
+const char* const offsetHeader = "X-Arbio-Temperature-Offset-C";
 
 struct Sample {
   int64_t bootSeconds;
@@ -127,9 +131,24 @@ void upload(time_t now) {
   WiFiClientSecure transport;
   HTTPClient http;
   if (!beginRequest(http, transport, "/sensors/" + key)) return;
+  const char* headers[] = {offsetHeader};
+  http.collectHeaders(headers, 1);
   http.addHeader("Content-Type", "application/json");
   const int status = http.POST(body);
-  if (status == 200) count = 0;
+  if (status == 200) {
+    count = 0;
+    const String value = http.header(offsetHeader);
+    char* end;
+    const float offset = strtof(value.c_str(), &end);
+    if (end != value.c_str() && *end == '\0' && isfinite(offset) && offset != displayOffset.load()) {
+      Preferences prefs;
+      if (prefs.begin("arbio-test", false)) {
+        prefs.putFloat("temp-offset", offset);
+        prefs.end();
+      }
+      displayOffset.store(offset);
+    }
+  }
   if (status == 404) key = "";
   Serial.printf("Convex HTTP %d\n", status);
 }
@@ -154,13 +173,16 @@ void report(void*) {
 
 const String& hardwareId() { return id; }
 const String& publicFingerprint() { return fingerprint; }
+float displayTemperatureOffset() { return displayOffset.load(); }
 
 void startSensorIdentity() {
   uint8_t mac[6];
   WiFi.macAddress(mac);
   id = hex(mac, sizeof(mac));
+  displayOffset.store(temperatureOffset(id));
   Preferences prefs;
   if (!prefs.begin("arbio-test", false)) return;
+  displayOffset.store(prefs.getFloat("temp-offset", displayOffset.load()));
   secret = prefs.getString("device-key", "");
   if (secret.length() != 64) {
     uint8_t random[32];

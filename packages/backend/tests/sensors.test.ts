@@ -170,5 +170,23 @@ test("the reference sensor offset applies once to LAN, detail, latest and apartm
   expect(card).toMatchObject({ lanTemperatureC: 22.5, lanHumidityPct: 48, latest: { temperatureC: 22.5 } });
   expect((await t.query(api.sensors.readings, {sensorId}))[0]?.temperatureC).toBe(22.5);
   expect((await t.query(api.sensors.byUnit, {since: 0}))[0]?.readings[0]?.temperatureC).toBe(22.5);
+  const other = await t.mutation(api.sensors.foundNearby, { hardwareId: "aabbccddee00", lanTemperatureC: 18 });
+  const key = (await t.run(ctx => ctx.db.get(sensorId)))!.ingestKey;
+  for (const offsetC of [-4.3, 1.2, 0]) {
+    await t.mutation(api.sensors.setTemperatureOffset, { sensorId, offsetC });
+    const response = await t.fetch("/sensors/" + key, {
+      method: "POST", body: JSON.stringify({ temperatureC: 27.5 }),
+    });
+    expect(response.headers.get("X-Arbio-Temperature-Offset-C")).toBe(String(offsetC));
+    const adjusted = 27.5 + offsetC;
+    const cards = await t.query(api.sensors.list, {});
+    expect(cards.find(s => s._id === sensorId)).toMatchObject({
+      temperatureOffsetC: offsetC, lanTemperatureC: adjusted, rawTemperatureC: 27.5, latest: { temperatureC: adjusted },
+    });
+    expect(cards.find(s => s._id === other)).toMatchObject({ temperatureOffsetC: 0, lanTemperatureC: 18 });
+    expect((await t.query(api.sensors.readings, {sensorId})).every(r => r.temperatureC === adjusted)).toBe(true);
+    expect((await t.query(api.sensors.byUnit, {since: 0}))[0]?.readings[0]?.temperatureC).toBe(adjusted);
+  }
+  await expect(t.mutation(api.sensors.setTemperatureOffset, { sensorId, offsetC: NaN })).rejects.toThrow();
   expect((await t.run(ctx => ctx.db.query("sensorReadings").first()))?.temperatureC).toBe(27.5);
 });

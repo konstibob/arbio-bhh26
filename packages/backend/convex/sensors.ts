@@ -3,7 +3,7 @@
  * seine Messungen per HTTP POST an die eigene URL (siehe `http.ts`).
  */
 import { v } from "convex/values";
-import { temperatureForDisplay } from "./lib/temperature";
+import { effectiveOffset, temperatureForDisplay } from "./lib/temperature";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
@@ -86,11 +86,14 @@ export const list = query({
           .withIndex("by_sensor_measured", q => q.eq("sensorId", sensor._id)).order("desc").first();
         return {
           ...sensor,
-          lanTemperatureC: temperatureForDisplay(sensor.lanTemperatureC, sensor.hardwareId),
+          temperatureOffsetC: effectiveOffset(sensor),
+          rawTemperatureC: sensor.lanTemperatureC !== undefined && (sensor.discoveredAt ?? 0) > (latest?.measuredAt ?? 0)
+            ? sensor.lanTemperatureC : latest?.temperatureC ?? sensor.lanTemperatureC,
+          lanTemperatureC: temperatureForDisplay(sensor.lanTemperatureC, sensor),
           ingestKey: sensor.hardwareId ? undefined : sensor.ingestKey,
           ingestUrl: sensor.hardwareId ? undefined : ingestUrl(sensor),
           unit: sensor.unitExternalId ? await unitByExternalId(ctx, sensor.unitExternalId) : null,
-          latest: latest && { ...latest, temperatureC: temperatureForDisplay(latest.temperatureC, sensor.hardwareId) },
+          latest: latest && { ...latest, temperatureC: temperatureForDisplay(latest.temperatureC, sensor) },
         };
       }),
     );
@@ -103,6 +106,14 @@ export const assign = mutation({
   handler: async (ctx, { sensorId, unitExternalId }) => {
     await checkUnit(ctx, unitExternalId);
     await ctx.db.patch(sensorId, { unitExternalId });
+  },
+});
+
+export const setTemperatureOffset = mutation({
+  args: { sensorId: v.id("sensors"), offsetC: v.number() },
+  handler: async (ctx, { sensorId, offsetC }) => {
+    if (!Number.isSafeInteger(offsetC * 10)) throw new Error("Bitte Grad Celsius mit höchstens einer Nachkommastelle eingeben.");
+    await ctx.db.patch(sensorId, { temperatureOffsetC: offsetC });
   },
 });
 
@@ -133,7 +144,7 @@ export const byUnit = query({
             measuredAt: r.measuredAt,
             receivedAt: r.receivedAt,
             internetOk: r.internetOk,
-            temperatureC: temperatureForDisplay(r.temperatureC, devices.get(r.sensorId)?.hardwareId),
+            temperatureC: temperatureForDisplay(r.temperatureC, devices.get(r.sensorId)),
           })),
         };
       }),
@@ -148,7 +159,7 @@ export const readings = query({
     const rows = await ctx.db.query("sensorReadings")
       .withIndex("by_sensor_measured", q => q.eq("sensorId", sensorId))
       .order("desc").take(Math.min(Math.max(1, limit), 500));
-    return rows.map(row => ({ ...row, temperatureC: temperatureForDisplay(row.temperatureC, sensor?.hardwareId) }));
+    return rows.map(row => ({ ...row, temperatureC: temperatureForDisplay(row.temperatureC, sensor) }));
   },
 });
 
@@ -213,7 +224,7 @@ export const ingest = internalMutation({
       accepted++;
     }
     await ctx.db.patch(sensor._id, { lastSeenAt: receivedAt });
-    return { sensor: sensor.name, accepted, duplicates };
+    return { sensor: sensor.name, accepted, duplicates, offsetC: effectiveOffset(sensor) };
   },
 });
 

@@ -75,6 +75,53 @@ function ReadingsTable({ sensorId }: { sensorId: Sensor["_id"] }) {
   );
 }
 
+const degrees = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+function TemperatureCalibration({ sensor }: { sensor: Sensor }) {
+  const saveOffset = useMutation(api.sensors.setTemperatureOffset);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const saved = sensor.temperatureOffsetC;
+  const text = draft ?? (saved === undefined ? "" : degrees.format(saved));
+  const offset = /^[+-]?(?:\d+(?:[.,]\d?)?|[.,]\d)$/.test(text.trim()) ? Number(text.replace(",", ".")) : NaN;
+  const valid = Number.isSafeInteger(offset * 10);
+  const id = `temperature-offset-${sensor._id}`;
+
+  return (
+    <form className="grid gap-1.5" onSubmit={async (event) => {
+      event.preventDefault();
+      if (!valid || saving || offset === saved) return;
+      setSaving(true);
+      try {
+        await saveOffset({ sensorId: sensor._id, offsetC: offset });
+        setDraft(null);
+        toast.success("Temperatur-Offset gespeichert");
+      } catch {
+        toast.error("Temperatur-Offset konnte nicht gespeichert werden.");
+      } finally {
+        setSaving(false);
+      }
+    }}>
+      <label htmlFor={id} className="text-[13px] font-medium">Temperatur-Offset (°C)</label>
+      <div className="flex items-center gap-2">
+        <input id={id} type="text" inputMode="decimal" value={text} disabled={saving}
+          className="w-24 rounded-lg border border-sa-line px-3 py-1.5 text-sm tabular-nums"
+          onChange={event => setDraft(event.target.value)} aria-describedby={`${id}-preview`}
+          aria-invalid={draft !== null && !valid} />
+        <Button type="submit" variant="ghost" disabled={saving || !valid || offset === saved}>
+          {saving ? "Speichert …" : "Speichern"}
+        </Button>
+      </div>
+      <p id={`${id}-preview`} className="text-[12px] text-sa-muted" aria-live="polite">
+        {!valid && draft !== null ? "Bitte eine Zahl mit höchstens einer Nachkommastelle eingeben."
+          : valid && sensor.rawTemperatureC !== undefined
+            ? `Rohwert ${degrees.format(sensor.rawTemperatureC)} °C → Anzeige ${degrees.format(Math.round((sensor.rawTemperatureC + offset) * 10) / 10)} °C`
+            : "Vorschau ab der ersten Temperaturmessung."}
+      </p>
+    </form>
+  );
+}
+
 /** Ein registriertes Gerät: Empfangs-URL, letzter Stand und die neuesten Messungen. */
 export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: UnitRow[] | undefined; now: number }) {
   const remove = useMutation(api.sensors.remove);
@@ -175,6 +222,7 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
           ]}
         />
 
+        <TemperatureCalibration sensor={sensor} />
         {sensor.ingestUrl && (
           <>
             <CopyField label="Empfangs-URL (POST)" value={sensor.ingestUrl} />
