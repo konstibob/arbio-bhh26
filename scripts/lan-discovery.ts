@@ -72,7 +72,8 @@ async function inspect(ip: string, legacy: boolean): Promise<NearbySensor | unde
 }
 
 /** Browse the Arbio service plus the single hostname of the original bench firmware. */
-export async function discoverNearby(): Promise<NearbySensor[]> {
+export async function discoverNearby(target?: string): Promise<NearbySensor[]> {
+  if (target && !/^[0-9a-f]{12}$/.test(target)) return [];
   const dns = new Bonjour();
   const candidates = new Map<string, Promise<NearbySensor | undefined>>();
   function add(ip: string, legacy: boolean) {
@@ -80,7 +81,9 @@ export async function discoverNearby(): Promise<NearbySensor[]> {
     if (!candidates.has(key)) candidates.set(key, inspect(ip, legacy).catch(() => undefined));
   }
   const browser = dns.find({ type: "arbio-sensor", protocol: "tcp" }, s => {
-    if (s.port === 80) for (const ip of s.addresses ?? []) add(ip, false);
+    if (s.port !== 80) return;
+    if (target && s.host.toLowerCase().replace(/\.$/, "") !== `arbio-${target.slice(-6)}.local`) return;
+    for (const ip of s.addresses ?? []) add(ip, false);
   });
   const old = dns.find({ type: "http", protocol: "tcp" }, s => {
     if (s.port === 80 && s.host.toLowerCase().replace(/\.$/, "") === "arbio-test.local")
@@ -93,7 +96,7 @@ export async function discoverNearby(): Promise<NearbySensor[]> {
   finally { active = false; browser.stop(); old.stop(); dns.destroy(); }
   const devices = new Map<string, NearbySensor>();
   for (const hit of await Promise.all(candidates.values())) {
-    if (hit && (!devices.has(hit.hardwareId) || hit.fingerprint)) devices.set(hit.hardwareId, hit);
+    if (hit && (!target || hit.hardwareId === target) && (!devices.has(hit.hardwareId) || hit.fingerprint)) devices.set(hit.hardwareId, hit);
   }
   return [...devices.values()];
 }

@@ -1,3 +1,4 @@
+import { healthNeedsAttention, type SensorHealth } from "@/features/devices/sensor-health";
 import { HOUR, MINUTE, STAGE_LABEL, TEAM_LABEL, formatRelativeDay } from "@/domain/format";
 import { handoverPending, isEscalated } from "@/features/tickets/rules";
 import type { Apartment, Measurement, Ticket, WlanStatus } from "@/domain/types";
@@ -72,12 +73,12 @@ export function ticketSummary(ticket: Ticket) {
 }
 
 /** Gehört auf die Übersicht: Störung, unklarer Sensor oder offenes Ticket. */
-export function needsAttention(a: { condition: Condition; openTicket?: Ticket }) {
-  return !!a.openTicket || a.condition.tone === "bad" || a.condition.tone === "warn" || a.condition.status === "kein_signal";
+export function needsAttention(a: { condition: Condition; openTicket?: Ticket; healthRows?: { health: SensorHealth }[] }) {
+  return !!a.openTicket || (a.condition.status !== "inaktiv" && !!a.healthRows?.some(row => healthNeedsAttention(row.health))) || a.condition.tone === "bad" || a.condition.tone === "warn" || a.condition.status === "kein_signal";
 }
 
-export function matchesConditionFilter(a: { condition: Condition; openTicket?: Ticket }, filter: "stoerung" | "ok" | "pausiert") {
+export function matchesConditionFilter(a: { condition: Condition; openTicket?: Ticket; healthRows?: { health: SensorHealth }[] }, filter: "stoerung" | "ok" | "pausiert") {
   if (filter === "pausiert") return a.condition.status === "inaktiv";
-  if (filter === "ok") return a.condition.status === "online" && !a.openTicket;
+  if (filter === "ok") return a.condition.status === "online" && !needsAttention(a);
   return needsAttention(a);
 }

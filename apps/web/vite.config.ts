@@ -34,7 +34,9 @@ export default defineConfig({
             return;
           }
           try {
-            const devices = await discoverNearby();
+            const target = new URL(req.url ?? "/", "http://localhost").searchParams.get("hardwareId");
+            if (target !== null && !/^[0-9a-f]{12}$/.test(target)) { res.writeHead(400).end(); return; }
+            const devices = await discoverNearby(target ?? undefined);
             res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(JSON.stringify(devices));
           } catch { res.writeHead(503).end(); }
         });

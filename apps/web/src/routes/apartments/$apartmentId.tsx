@@ -15,7 +15,8 @@ import { ApartmentTickets } from "@/features/tickets/apartment-tickets";
 import { isOpen } from "@/features/tickets/rules";
 import { receivedBy } from "@/features/wlan/wlan";
 import { WlanPanel } from "@/features/wlan/wlan-panel";
-import { Dot, MonoLabel, toneText } from "@/ui/primitives";
+import { MonoLabel } from "@/ui/primitives";
+import { ApartmentHealth } from "@/features/apartments/apartment-tile";
 
 export const Route = createFileRoute("/apartments/$apartmentId")({
   validateSearch: parseDetailSearch,
@@ -50,7 +51,6 @@ function ApartmentDetailPage() {
     );
   }
 
-  const { condition } = apartment;
   const tickets = state.tickets.filter((t) => t.apartmentId === apartmentId);
   const setSearch = (patch: Partial<DetailSearch>) => navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
 
@@ -81,11 +81,7 @@ function ApartmentDetailPage() {
       </div>
 
       <h1 className="mt-6 text-[30px] font-normal tracking-tight">{apartment.name}</h1>
-      <div className="mt-2 flex flex-wrap items-center gap-2 text-[14px]">
-        <Dot tone={condition.tone} />
-        <span className={toneText(condition.tone)}>{condition.label}</span>
-        <span className="text-sa-muted">· {condition.detail}</span>
-      </div>
+      <div className="my-2 max-w-md"><ApartmentHealth apartment={apartment} /></div>
       <div className="mt-1 text-[13px] text-sa-muted">
         {apartment.building}, {apartment.city} · {!apartment.createdInApp && `${OCCUPANCY_LABEL[apartment.occupancy]} · `}
         {apartment.ref} ·{" "}

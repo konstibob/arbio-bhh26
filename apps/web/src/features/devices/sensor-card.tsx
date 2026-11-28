@@ -8,10 +8,11 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import type { UnitRow } from "@/domain/live";
-import type { Tone } from "@/features/apartments/condition";
-import { formatDateTime, formatDuration } from "@/domain/format";
-import { HEARTBEAT_TIMEOUT } from "@/features/wlan/wlan";
-import { Button, Card, Dot, KeyValue, MonoLabel } from "@/ui/primitives";
+import { sensorHealth } from "./sensor-health";
+import { SensorStatus } from "./sensor-status";
+import { useRequestReading } from "./request-reading";
+import { formatDateTime } from "@/domain/format";
+import { Button, Card, KeyValue, MonoLabel } from "@/ui/primitives";
 
 import { UnitSelect } from "./unit-select";
 
@@ -129,12 +130,7 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
   const [showReadings, setShowReadings] = useState(false);
   const [sending, setSending] = useState(false);
 
-  const silentFor = sensor.lastSeenAt === undefined ? undefined : now - sensor.lastSeenAt;
-  const tone: Tone = silentFor === undefined ? "idle" : silentFor > HEARTBEAT_TIMEOUT ? "warn" : "ok";
-  const status =
-    silentFor === undefined ? "Wartet auf erste Messung"
-    : silentFor > HEARTBEAT_TIMEOUT ? `Seit ${formatDuration(silentFor)} still`
-    : "Sendet";
+  const { request } = useRequestReading();
   const { latest } = sensor;
 
   const sendTest = async () => {
@@ -156,6 +152,7 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
     try {
       await assign({ sensorId: sensor._id, unitExternalId });
       toast.success(unitExternalId ? "Wohnung zugeordnet" : "Zuordnung entfernt");
+      if (unitExternalId && sensor.hardwareId && import.meta.env.DEV) await request(sensor.hardwareId);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Zuordnen fehlgeschlagen");
     }
@@ -171,9 +168,7 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
     <Card className="overflow-hidden">
       <div className="grid gap-5 p-5">
         <div className="flex items-center gap-3">
-          <Dot tone={tone} />
           <h2 className="text-[17px]">{sensor.name}</h2>
-          <span className="text-[13px] text-sa-muted">{status}</span>
           <button
             type="button"
             onClick={confirmRemove}
@@ -184,13 +179,8 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
           </button>
         </div>
 
-          {sensor.discoveredAt && <p className="text-[12px] text-sa-muted">
-            Im WLAN gefunden · {formatDateTime(sensor.discoveredAt)}
-            {sensor.lanTemperatureC != null && ` · ${sensor.lanTemperatureC} °C`}
-            {sensor.lanHumidityPct != null && ` · ${sensor.lanHumidityPct} %`}
-            {sensor.lanRssi != null && ` · ${sensor.lanRssi} dBm`}
-            {!sensor.fingerprint && " · Testfirmware, Cloud-Upload nach Firmwarewechsel"}
-          </p>}
+        <SensorStatus health={sensorHealth(sensor, now)} hardwareId={sensor.hardwareId} />
+        {sensor.discoveredAt && !sensor.fingerprint && <p className="text-xs text-sa-muted">Testfirmware · Messwerte über lokalen Abruf</p>}
         <KeyValue
           rows={[
             {
@@ -211,13 +201,12 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
                 </div>
               ),
             },
-            { label: "Zuletzt gesehen", value: sensor.lastSeenAt ? formatDateTime(sensor.lastSeenAt) : "Noch nie" },
+            { label: "Zuletzt gesehen", value: (sensor.lastSeenAt || sensor.discoveredAt) ? formatDateTime(Math.max(sensor.lastSeenAt ?? 0, sensor.discoveredAt ?? 0)) : "Noch nie" },
             {
               label: "Internettest",
               value: latest?.internetOk === undefined ? "–" : latest.internetOk ? "Erfolgreich" : "Fehlgeschlagen",
               hidden: !latest,
             },
-            { label: "Temperatur", value: `${latest?.temperatureC?.toFixed(1)} °C`, hidden: latest?.temperatureC === undefined },
             { label: "Registriert", value: formatDateTime(sensor._creationTime) },
           ]}
         />

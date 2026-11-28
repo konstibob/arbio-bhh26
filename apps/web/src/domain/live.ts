@@ -64,7 +64,8 @@ export function useLiveData() {
   // Fest ab Seitenaufruf und auf die Stunde gerundet, damit sich alle Seiten eine Abfrage teilen.
   const [since] = useState(() => Math.floor((Date.now() - DAY) / HOUR) * HOUR);
   const units = useQuery(api.units.list);
+  const sensors = useQuery(api.sensors.list);
   const byUnit = useQuery(api.sensors.byUnit, { since });
   const live = useMemo(() => new Map((byUnit ?? []).map((u) => [u.unitExternalId, u])), [byUnit]);
-  return { now, units, live };
+  return { now, units, live, sensors };
 }

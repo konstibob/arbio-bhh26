@@ -71,7 +71,7 @@ function DiscoverSensors() {
       if (!response.ok) throw Error("Lokale Suche fehlgeschlagen.");
       const hits = await response.json();
       for (const hit of hits) await register(hit);
-      setMessage(hits.length ? `${hits.length} Gerät(e) im WLAN gefunden.` : "Keine Arbio-Sensoren im lokalen WLAN gefunden.");
+      setMessage(hits.length ? `Messwerte von ${hits.length} Gerät(en) empfangen.` : "Keine Arbio-Sensoren im lokalen WLAN gefunden.");
     } catch { setShowCommand(true); setMessage("Die lokale Suche ist hier nicht erreichbar."); }
     finally { setBusy(false); }
   };

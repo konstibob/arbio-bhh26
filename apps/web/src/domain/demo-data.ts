@@ -27,6 +27,13 @@ export const APARTMENTS: Apartment[] = [
   { id: "unt-f7264edf7620", ref: "LST-7309", name: "Hofgarten Penthouse", building: "Hofgarten", city: "Wien", occupancy: "belegt", monitoringActive: true, deviceId: "esp-hph", temperatureC: 22.6, guestWorksFromFlat: false },
 ];
 
+/** Feuchtewerte für die simulierten Apartments bei aktiver Messung. */
+export const DEMO_HUMIDITY: Record<string, number> = {
+  "unt-a80ad179fd0b": 72, "unt-467bd4d4d64f": 48, "unt-cab3955b7c25": 62,
+  "unt-04d1cfc2733a": 46, "unt-6afae923ccc8": 50, "unt-f781c5368a2e": 45,
+  "unt-01c572fed84c": 52, "unt-a3bd2dc97b50": 47, "unt-7c8c5824772c": 51, "unt-f7264edf7620": 49,
+};
+
 type Episode =
   | { kind: "fail" | "gap"; from: number; to: number }
   | { kind: "flaky"; from: number; to: number; failRate: number }

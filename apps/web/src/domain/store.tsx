@@ -5,6 +5,7 @@ import {
   APARTMENTS,
   CURRENT_USER,
   DEMO_HORIZON,
+  DEMO_HUMIDITY,
   DEMO_NOW,
   INITIAL_MESSAGES,
   INITIAL_TICKETS,
@@ -24,6 +25,7 @@ import {
   setPriority,
 } from "@/features/tickets/rules";
 import type { Apartment, GuestMessage, Measurement, Priority, Team, Ticket } from "@/domain/types";
+import { sensorHealth, type SensorHealth } from "@/features/devices/sensor-health";
 import { receivedBy } from "@/features/wlan/wlan";
 
 interface State {
@@ -114,6 +116,7 @@ export function useSensarbio() {
 
 export interface ApartmentView extends Apartment {
   condition: Condition;
+  healthRows: { id: string; name: string; hardwareId?: string; health: SensorHealth; demo?: boolean }[];
   strip: Tone[];
   openTicket?: Ticket;
   /** In der App angelegt (Convex) statt Demo-Apartment. */
@@ -132,16 +135,25 @@ const NO_DEVICE: Condition = {
 /** Demo-Apartments plus in der App angelegte; mit zugeordnetem Gerät zählen dessen echte Messungen. */
 export function useApartments(): ApartmentView[] {
   const { state } = useSensarbio();
-  const { now: realNow, units, live } = useLiveData();
+  const { now: realNow, units, live, sensors } = useLiveData();
   return useMemo(() => {
     const view = (base: Apartment, createdInApp: boolean): ApartmentView => {
       const liveUnit = live.get(base.id);
       const a = liveUnit ? { ...base, monitoringActive: true } : base;
       const now = liveUnit ? realNow : state.now;
       const measurements: Measurement[] = liveUnit ? toMeasurements(liveUnit) : receivedBy(measurementsFor(a.id), now);
+      const condition = createdInApp && !liveUnit ? NO_DEVICE : describeCondition(a, measurements, now);
+      const assigned = (sensors ?? []).filter(s => s.unitExternalId === a.id);
+      const sending = !["inaktiv", "kein_signal"].includes(condition.status);
+      const demoHealth: SensorHealth = {
+        sending, wifi: !sending ? "unknown" : condition.status === "gestoert" ? "off" : condition.status === "instabil" ? "weak" : "good",
+        temperature: sending ? a.temperatureC : undefined,
+        humidity: sending ? DEMO_HUMIDITY[a.id] : undefined,
+      };
       return {
-        ...a,
-        condition: createdInApp && !liveUnit ? NO_DEVICE : describeCondition(a, measurements, now),
+        ...a, condition,
+        healthRows: assigned.length ? assigned.map(s => ({ id: s._id, name: s.name, hardwareId: s.hardwareId, health: sensorHealth(s, realNow) }))
+          : liveUnit || createdInApp ? [] : [{ id: a.deviceId, name: a.deviceId, demo: true, health: demoHealth }],
         strip: dayStrip(measurements, now),
         openTicket: state.tickets.find((t) => t.apartmentId === a.id && t.stage !== "abgeschlossen"),
         createdInApp,
@@ -153,5 +165,5 @@ export function useApartments(): ApartmentView[] {
       ...APARTMENTS.map((a) => view(a, false)),
       ...created.map((u) => view(appApartment(u, live.get(u.externalId)), true)),
     ];
-  }, [state.now, state.tickets, realNow, units, live]);
+  }, [state.now, state.tickets, realNow, units, live, sensors]);
 }
