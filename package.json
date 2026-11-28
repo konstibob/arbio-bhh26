@@ -26,10 +26,15 @@
   "scripts": {
     "dev": "turbo run dev",
     "build": "turbo run build",
+    "start": "bun run --cwd apps/web start",
+    "serve": "bun run --cwd apps/web serve",
+    "test": "bun run --cwd packages/backend test && bun run --cwd apps/web test",
     "check-types": "turbo run check-types",
     "dev:web": "turbo run dev -F web --",
     "dev:server": "turbo run dev -F @my-better-t-app/backend --",
     "dev:setup": "turbo run dev:setup -F @my-better-t-app/backend -- && bun run env:sync",
+    "seed": "bun scripts/seed.mjs",
+    "seed:clear": "bun scripts/seed.mjs --clear",
     "env:generate": "varlock codegen --path ./apps/web/",
     "postinstall": "varlock codegen --path ./apps/web/",
     "env:sync": "bun scripts/sync-env.mjs"

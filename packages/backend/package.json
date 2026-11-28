@@ -7,7 +7,10 @@
   "scripts": {
     "dev": "bun --bun convex dev",
     "dev:setup": "bun --bun convex dev --configure --until-success",
-    "check-types": "tsc --noEmit -p convex/tsconfig.json"
+    "check-types": "tsc --noEmit -p convex/tsconfig.json",
+    "seed": "bun ../../scripts/seed.mjs",
+    "seed:clear": "bun ../../scripts/seed.mjs --clear",
+    "test": "bun test ./tests"
   },
   "dependencies": {
     "convex": "catalog:",
@@ -16,6 +19,7 @@
   "devDependencies": {
     "@my-better-t-app/config": "workspace:*",
     "@types/node": "catalog:",
+    "convex-test": "^0.0.75",
     "typescript": "catalog:"
   }
 }

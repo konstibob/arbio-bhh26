@@ -9,6 +9,10 @@
  */
 
 import type * as healthCheck from "../healthCheck.js";
+import type * as lib_demoMeasurements from "../lib/demoMeasurements.js";
+import type * as lib_seedRetry from "../lib/seedRetry.js";
+import type * as lib_time from "../lib/time.js";
+import type * as seed from "../seed.js";
 
 import type {
   ApiFromModules,
@@ -18,6 +22,10 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   healthCheck: typeof healthCheck;
+  "lib/demoMeasurements": typeof lib_demoMeasurements;
+  "lib/seedRetry": typeof lib_seedRetry;
+  "lib/time": typeof lib_time;
+  seed: typeof seed;
 }>;
 
 /**
