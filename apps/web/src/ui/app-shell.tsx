@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Building2, LayoutGrid, ListChecks, RotateCcw } from "lucide-react";
+import { Building2, Cpu, LayoutGrid, ListChecks, RotateCcw } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { MINUTE, formatDay, formatTime } from "@/domain/format";
@@ -12,6 +12,7 @@ const NAV = [
   { to: "/", label: "Übersicht", icon: LayoutGrid },
   { to: "/apartments", label: "Apartments", icon: Building2 },
   { to: "/tickets", label: "Tickets", icon: ListChecks },
+  { to: "/devices", label: "Geräte", icon: Cpu },
 ] as const;
 
 export function AppShell({ children }: { children: ReactNode }) {

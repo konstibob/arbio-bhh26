@@ -37,7 +37,12 @@ export function ApartmentTile({
       <div className="flex items-center gap-2 text-[13px]">
         <Dot tone={condition.tone} />
         <span className={toneText(condition.tone)}>{condition.label}</span>
-        <span className="ml-auto text-sa-muted">{OCCUPANCY_LABEL[a.occupancy]}</span>
+        <span className="ml-auto text-sa-muted">
+          {/* Für in der App angelegte Wohnungen gibt es keine Buchungen, also keine Belegung. */}
+          {a.live && "Live"}
+          {a.live && !a.createdInApp && " · "}
+          {!a.createdInApp && OCCUPANCY_LABEL[a.occupancy]}
+        </span>
       </div>
 
       <div>
