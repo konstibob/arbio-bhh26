@@ -79,6 +79,22 @@ Bun's automatic env loading is disabled in `bunfig.toml`; the framework integrat
 
 Run standalone Node/Bun tools that use Varlock from the owning app directory so they load that app's schema and env files. `env:generate` only generates TypeScript files; it does not initialize environment values in a subsequent command.
 
+## Deployment
+
+`.github/workflows/ci-cd.yml` runs on every push and pull request:
+
+- **CI** (all branches and PRs): installs dependencies through [Aikido Safe Chain](https://github.com/AikidoSec/safe-chain), then runs typecheck, build and tests.
+- **Deploy** (push to `main` only): `convex deploy` builds the web app with the production Convex URL and pushes the Convex functions, then the built `apps/web/dist` is deployed to Vercel production.
+
+Safe Chain blocks known malware and, by default, package versions published less than 48 hours ago. If a fresh dependency gets blocked, wait or pin an older version.
+
+One-time setup (repository secrets):
+
+1. **Convex:** in the Convex dashboard, open the project's production deployment → Settings → generate a **Production Deploy Key**, then run `gh secret set CONVEX_DEPLOY_KEY`.
+2. **Vercel:** create a token at https://vercel.com/account/tokens, then run `gh secret set VERCEL_TOKEN`. The first deploy creates the Vercel project `arbio-bhh26` (no Git connection, so Vercel does not build a second time). Optional repository variables: `VERCEL_PROJECT` to use another project name, `VERCEL_SCOPE` to deploy into a team instead of the personal account.
+
+The deploy URL is shown in the workflow run summary.
+
 ## Project Structure
 
 ```
