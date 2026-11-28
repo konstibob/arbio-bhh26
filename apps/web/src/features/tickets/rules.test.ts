@@ -8,9 +8,12 @@ import { MINUTE } from "@/domain/format";
 import {
   acceptHandover,
   applyClock,
+  assign,
+  changeTeam,
   closeBlockers,
   closeTicket,
   markGuestInformed,
+  nextWorkflow,
   reassessPriority,
   recordControlTest,
   requestHandover,
@@ -102,6 +105,44 @@ describe("Übergabe und Eskalation", () => {
     const later = applyClock(backAgain, T0 + 120 * MINUTE);
     expect(later.events.filter((e) => e.type === "eskaliert")).toHaveLength(1);
     expect(later.dueAt).toBe(escalated.dueAt);
+  });
+});
+
+describe("Inbox-Einstellungen", () => {
+  const guestComm = (): Ticket => ({
+    ...upsertWlanIncident([], apartment, [measurement(0, false)], T0, 1)[0]!,
+    responsibleTeam: "guest_comm_de_at",
+    assignee: "Lena Hartmann",
+  });
+
+  test("Teamauswahl fragt Übergabe an, nächster Workflow zeigt Frist und Leitung", () => {
+    const t = changeTeam(guestComm(), "property_management_de", "Lena Hartmann", T0);
+    expect(t.responsibleTeam).toBe("guest_comm_de_at");
+    expect(t.handover?.to).toBe("property_management_de");
+    expect(nextWorkflow(t)).toMatchObject({ at: T0 + 30 * MINUTE, fired: false });
+
+    const fired = applyClock(t, T0 + 31 * MINUTE);
+    expect(fired.escalatedTo).toBe("pm_lead_de");
+    expect(nextWorkflow(fired)?.fired).toBe(true);
+  });
+
+  test("Zurück zum eigenen Team zieht die offene Anfrage zurück", () => {
+    const requested = changeTeam(guestComm(), "property_management_de", "Lena Hartmann", T0);
+    const withdrawn = changeTeam(requested, "guest_comm_de_at", "Lena Hartmann", T0 + MINUTE);
+    expect(withdrawn.handover).toBeUndefined();
+    expect(nextWorkflow(withdrawn)).toBeUndefined();
+    expect(applyClock(withdrawn, T0 + 60 * MINUTE).escalatedTo).toBeUndefined();
+  });
+
+  test("Annahme entfernt den Bearbeiter des alten Teams", () => {
+    const accepted = acceptHandover(changeTeam(guestComm(), "property_management_de", "Lena Hartmann", T0), T0 + MINUTE);
+    expect(accepted.responsibleTeam).toBe("property_management_de");
+    expect(accepted.assignee).toBeUndefined();
+    expect(nextWorkflow(accepted)).toBeUndefined();
+
+    const mine = assign(accepted, "Sophie Wendt", "Sophie Wendt", T0 + 2 * MINUTE);
+    expect(mine.assignee).toBe("Sophie Wendt");
+    expect(mine.events.at(-1)).toMatchObject({ type: "zugewiesen", by: "Sophie Wendt" });
   });
 });
 

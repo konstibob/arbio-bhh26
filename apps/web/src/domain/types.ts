@@ -81,6 +81,8 @@ export type TicketEventType =
   | "gast_informiert"
   | "kontrolltest"
   | "prioritaet"
+  | "zugewiesen"
+  | "notiz"
   | "abgeschlossen";
 
 export interface TicketEvent {
@@ -88,6 +90,8 @@ export interface TicketEvent {
   type: TicketEventType;
   text: string;
   team?: Team;
+  /** Handelnde Person; fehlt bei automatischen Ereignissen. */
+  by?: string;
 }
 
 export interface Ticket {
@@ -99,6 +103,8 @@ export interface Ticket {
   /** Bestätigtes P2 bleibt bei Funkstille P2. */
   priorityConfirmed: boolean;
   responsibleTeam: Team;
+  /** Persönlicher Bearbeiter aus dem zuständigen Team; ohne bleibt das Team zuständig. */
+  assignee?: string;
   escalationReason: string;
   /** Frist für die Behebung; wird durch neue Messungen nicht zurückgesetzt. */
   dueAt: number;
@@ -117,4 +123,27 @@ export interface Ticket {
   triggeringMeasurementIds: string[];
   events: TicketEvent[];
   closedAt?: number;
+}
+
+export interface Employee {
+  name: string;
+  team: Team;
+}
+
+export type Channel = "WhatsApp" | "Booking.com" | "Airbnb";
+
+/** Gast mit laufendem Aufenthalt im Apartment des Tickets. */
+export interface Guest {
+  name: string;
+  channel: Channel;
+  stay: string;
+}
+
+export interface GuestMessage {
+  ticketId: number;
+  at: number;
+  from: "gast" | "team" | "automatisch";
+  /** Absender bei Teamnachrichten. */
+  by?: string;
+  body: string;
 }
