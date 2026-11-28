@@ -195,6 +195,27 @@ export default defineSchema({
     .index("by_device_measured", ["deviceId", "measuredAt"]),
 
   /**
+   * Echte, in der UI registrierte Geräte. Getrennt von `devices`, damit `bun run seed`
+   * sie nie löscht. Wer die Empfangs-URL kennt, darf senden; es gibt kein weiteres Secret.
+   */
+  sensors: defineTable({
+    name: v.string(),
+    /** Zufälliger Teil der Empfangs-URL `/sensors/<ingestKey>`. */
+    ingestKey: v.string(),
+    lastSeenAt: v.optional(v.number()),
+  }).index("by_ingest_key", ["ingestKey"]),
+
+  sensorReadings: defineTable({
+    sensorId: v.id("sensors"),
+    measuredAt: v.number(),
+    receivedAt: v.number(),
+    internetOk: v.optional(v.boolean()),
+    temperatureC: v.optional(v.number()),
+    /** Alle weiteren Felder aus dem JSON, unverändert übernommen. */
+    extra: v.optional(v.record(v.string(), v.union(v.number(), v.boolean(), v.string()))),
+  }).index("by_sensor_measured", ["sensorId", "measuredAt"]),
+
+  /**
    * Fallverantwortung liegt bei `ownerTeamId` und wechselt nur durch eine
    * angenommene Übergabe. Gastkontakt läuft parallel über `guestContactTeamId`.
    */

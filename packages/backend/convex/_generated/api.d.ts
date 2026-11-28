@@ -9,10 +9,13 @@
  */
 
 import type * as healthCheck from "../healthCheck.js";
+import type * as http from "../http.js";
 import type * as lib_demoMeasurements from "../lib/demoMeasurements.js";
 import type * as lib_seedRetry from "../lib/seedRetry.js";
+import type * as lib_sensorPayload from "../lib/sensorPayload.js";
 import type * as lib_time from "../lib/time.js";
 import type * as seed from "../seed.js";
+import type * as sensors from "../sensors.js";
 
 import type {
   ApiFromModules,
@@ -22,10 +25,13 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   healthCheck: typeof healthCheck;
+  http: typeof http;
   "lib/demoMeasurements": typeof lib_demoMeasurements;
   "lib/seedRetry": typeof lib_seedRetry;
+  "lib/sensorPayload": typeof lib_sensorPayload;
   "lib/time": typeof lib_time;
   seed: typeof seed;
+  sensors: typeof sensors;
 }>;
 
 /**
