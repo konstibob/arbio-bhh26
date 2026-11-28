@@ -1,1 +1,5 @@
 env = false
+
+[install]
+# Resolve new dependencies outside Safe Chain's 48-hour quarantine.
+minimumReleaseAge = 172800
