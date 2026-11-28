@@ -32,6 +32,16 @@ Follow the prompts to create a new Convex project and connect it to your applica
 
 `bun run dev:setup` also copies the Convex client URL from `packages/backend/.env.local` to `apps/web/.env`. To refresh it separately, run `bun run env:sync`. Only the public client URL is copied; keep backend environment variables in `packages/backend/.env.local`.
 
+To rebuild the Arbio demo data, run this from the project root after the initial Convex setup:
+
+```bash
+bun run seed
+```
+
+`bun run seed` synchronizes the current backend code, deletes existing data in all seed-managed tables, and imports fresh demo data. It works on empty, previously seeded, and partially seeded databases. No separate clear step is needed. The terminal shows status messages while running and a summary when finished.
+
+Resets run as background jobs; the CLI polls committed progress so a long reset does not depend on one long-lived HTTP request. Resets are serialized with an expiring database lease. Deletion advances through the tables with a pagination cursor, imports use bounded batches, and failed mutations are retried for transaction conflicts. If the terminal disconnects, the active job continues; a new `bun run seed` waits for it and then rebuilds the demo again. `bun run seed:clear` remains available if you only want to empty the demo tables.
+
 Authentication is not configured yet. The app starts without Clerk keys. When authentication is needed, follow the [Convex + Clerk guide](https://docs.convex.dev/auth/clerk).
 
 Then, run the development server:
@@ -77,7 +87,7 @@ Import the generated `ENV` accessor in application code. Shared database and aut
 
 Bun's automatic env loading is disabled in `bunfig.toml`; the framework integration or server bootstrap loads Varlock. Node deployments must include Varlock and its dependencies alongside the app schema.
 
-Run standalone Node/Bun tools that use Varlock from the owning app directory so they load that app's schema and env files. `env:generate` only generates TypeScript files; it does not initialize environment values in a subsequent command.
+All commands listed below run from the project root. Package-specific commands automatically run in the owning package directory so tools find their configuration and env files. Any additional standalone Node/Bun tools that use Varlock must also run in the owning app directory. `env:generate` only generates TypeScript files; it does not initialize environment values in a subsequent command.
 
 ## Deployment
 
@@ -114,9 +124,20 @@ The stable production URL is shown in the workflow run summary. Feature branches
 
 ## Available Scripts
 
+Run these commands from the project root; no directory changes are needed. Additional CLI arguments are forwarded, for example `bun run seed --help`.
+
+Use `bun run <script>` for these package scripts. `bunx` runs CLI executables directly and bypasses the package directory forwarding configured here.
+
 - `bun run dev`: Start all applications in development mode
 - `bun run build`: Build all applications
+- `bun run start`: Start the web development server (alias for the web package's `start`)
+- `bun run serve`: Preview the built web application; run `bun run build` first
+- `bun run test`: Run backend seed regression tests and the web application's tests
 - `bun run dev:web`: Start only the web application
+- `bun run dev:server`: Start only the Convex backend development process
 - `bun run dev:setup`: Setup and configure your Convex project
+- `bun run seed`: Synchronize backend code and rebuild all Arbio demo data, replacing existing seed-managed data
+- `bun run seed:clear`: Delete all data in the tables managed by the seed
+- `bun run env:generate`: Regenerate the frontend environment types
 - `bun run env:sync`: Copy the Convex client URL into the frontend environment
 - `bun run check-types`: Check TypeScript types across the frontend, backend, and UI package

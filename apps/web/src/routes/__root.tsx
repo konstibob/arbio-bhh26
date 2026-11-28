@@ -25,7 +25,8 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
     links: [
       {
         rel: "icon",
-        href: "/favicon.ico",
+        href: "/logo-mark.svg",
+        type: "image/svg+xml",
       },
     ],
   }),
