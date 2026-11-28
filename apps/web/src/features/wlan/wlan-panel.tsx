@@ -1,12 +1,11 @@
 import { Download } from "lucide-react";
 import { useMemo } from "react";
 
-import { measurementsFor } from "@/domain/demo-data";
-import type { Apartment } from "@/domain/types";
+import type { Apartment, Measurement } from "@/domain/types";
 import { Button, Card, Segmented } from "@/ui/primitives";
 
 import { MeasurementsTable } from "./measurements-table";
-import { RANGES, bucketize, countOutages, measurementsToCsv, receivedBy, type RangeKey } from "./wlan";
+import { RANGES, bucketize, countOutages, measurementsToCsv, type RangeKey } from "./wlan";
 import { WlanChart } from "./wlan-chart";
 
 export type WlanView = "verlauf" | "messwerte";
@@ -14,6 +13,7 @@ export type WlanView = "verlauf" | "messwerte";
 /** WLAN-Verlauf eines Apartments: Diagramm oder Rohmessungen, Zeitraum, CSV-Export. */
 export function WlanPanel({
   apartment,
+  measurements,
   now,
   range,
   view,
@@ -21,13 +21,14 @@ export function WlanPanel({
   onChange,
 }: {
   apartment: Apartment;
+  /** Bis `now` empfangene Messungen: Demo-Daten oder die eines echten Geräts. */
+  measurements: Measurement[];
   now: number;
   range: RangeKey;
   view: WlanView;
   highlightIds: string[];
   onChange: (patch: { range?: RangeKey; view?: WlanView }) => void;
 }) {
-  const measurements = useMemo(() => receivedBy(measurementsFor(apartment.id), now), [apartment.id, now]);
   const inRange = useMemo(() => measurements.filter((m) => m.measuredAt > now - RANGES[range].span), [measurements, range, now]);
   const outages = useMemo(() => countOutages(bucketize(measurements, now, range)), [measurements, range, now]);
 

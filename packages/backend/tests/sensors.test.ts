@@ -1,0 +1,120 @@
+import { expect, test } from "bun:test";
+import { convexTest } from "convex-test";
+import { api, internal } from "../convex/_generated/api";
+import schema from "../convex/schema";
+import { parseSensorPayload } from "../convex/lib/sensorPayload";
+
+const modules = {
+  "../convex/http.ts": () => import("../convex/http"),
+  "../convex/sensors.ts": () => import("../convex/sensors"),
+  "../convex/units.ts": () => import("../convex/units"),
+  "../convex/seed.ts": () => import("../convex/seed"),
+  "../convex/_generated/api.js": () => import("../convex/_generated/api.js"),
+};
+
+async function registered(name = "ESP Wohnzimmer") {
+  const t = convexTest({ schema, modules });
+  const { sensorId, ingestUrl } = await t.mutation(api.sensors.register, { name });
+  const path = new URL(ingestUrl, "https://example.convex.site").pathname;
+  const post = (body: unknown) => t.fetch(path, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
+  return { t, sensorId, path, post };
+}
+
+test("a registered device can post readings to its own URL", async () => {
+  const { t, sensorId, path, post } = await registered();
+  expect(path).toMatch(/^\/sensors\/[0-9a-f]{32}$/);
+
+  const res = await post({ internetOk: true, temperatureC: 21.4, rssi: -61 });
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({ ok: true, sensor: "ESP Wohnzimmer", accepted: 1 });
+
+  const [reading] = await t.query(api.sensors.readings, { sensorId });
+  expect(reading).toMatchObject({ internetOk: true, temperatureC: 21.4, extra: { rssi: -61 } });
+  const [sensor] = await t.query(api.sensors.list, {});
+  expect(sensor!.lastSeenAt).toBe(reading!.receivedAt);
+  expect(sensor!.latest?._id).toBe(reading!._id);
+});
+
+test("buffered readings keep the device time and resending them adds no duplicates", async () => {
+  const { t, sensorId, post } = await registered();
+  const now = Date.now();
+  const batch = [
+    { measuredAt: Math.floor((now - 6 * 60_000) / 1000), internetOk: false },
+    { measuredAt: now - 3 * 60_000, internetOk: false },
+  ];
+  expect(await (await post(batch)).json()).toMatchObject({ accepted: 2, duplicates: 0 });
+  expect(await (await post({ readings: batch })).json()).toMatchObject({ accepted: 0, duplicates: 2 });
+
+  const rows = await t.query(api.sensors.readings, { sensorId });
+  expect(rows.map((r) => r.measuredAt)).toEqual([now - 3 * 60_000, Math.floor((now - 6 * 60_000) / 1000) * 1000]);
+});
+
+test("unknown URLs and invalid bodies are rejected with a readable error", async () => {
+  const { t, post } = await registered();
+  expect((await t.fetch("/sensors/0123456789abcdef0123456789abcdef", { method: "POST", body: "{}" })).status).toBe(404);
+  expect((await post("not json")).status).toBe(400);
+  const bad = await post({ temperatureC: "warm" });
+  expect(bad.status).toBe(400);
+  expect((await bad.json()).error).toContain("temperatureC");
+});
+
+test("GET on the URL confirms the device, and deleting it removes its readings", async () => {
+  const { t, sensorId, path, post } = await registered("Flur");
+  await post({ internetOk: true });
+  expect(await (await t.fetch(path)).json()).toMatchObject({ ok: true, name: "Flur" });
+
+  await t.mutation(api.sensors.remove, { sensorId });
+  await t.finishAllScheduledFunctions(() => {});
+  expect((await t.fetch(path)).status).toBe(404);
+  await t.run(async (ctx) => expect(await ctx.db.query("sensorReadings").collect()).toHaveLength(0));
+});
+
+test("device clocks without real time fall back to the receive time", () => {
+  const receivedAt = Date.UTC(2026, 10, 28, 14, 0);
+  const result = parseSensorPayload([{ measuredAt: 12_345 }, { measuredAt: receivedAt + 3_600_000 }, {}], receivedAt);
+  expect(result.ok && result.readings.map((r) => [r.measuredAt, r.hasDeviceTime])).toEqual([
+    [receivedAt, false],
+    [receivedAt, false],
+    [receivedAt, false],
+  ]);
+  expect(parseSensorPayload({ internetOk: 1 }, receivedAt)).toMatchObject({ ok: true, readings: [{ internetOk: true }] });
+});
+
+test("readings belong to the apartment the device was in when they arrived", async () => {
+  const { t, sensorId, post } = await registered();
+  const loft = await t.mutation(api.units.create, { name: "Loft 4", city: "Berlin", building: "Neubau" });
+  const studio = await t.mutation(api.units.create, { name: "Studio 1", city: "Wien", building: "Altbau" });
+  expect(loft.externalId).toMatch(/^unt-app-/);
+
+  await t.mutation(api.sensors.assign, { sensorId, unitExternalId: loft.externalId });
+  await post({ internetOk: false });
+  await t.mutation(api.sensors.assign, { sensorId, unitExternalId: studio.externalId });
+  await post({ internetOk: true });
+
+  const [sensor] = await t.query(api.sensors.list, {});
+  expect(sensor!.unit?.name).toBe("Studio 1");
+  const live = await t.query(api.sensors.byUnit, { since: 0 });
+  expect(live.map((u) => [u.unitExternalId, u.readings.map((r) => r.internetOk)])).toEqual([[studio.externalId, [true]]]);
+  const loftHistory = await t.run((ctx) =>
+    ctx.db.query("sensorReadings").withIndex("by_unit_measured", (q) => q.eq("unitExternalId", loft.externalId)).collect(),
+  );
+  expect(loftHistory.map((r) => r.internetOk)).toEqual([false]);
+
+  await expect(t.mutation(api.sensors.assign, { sensorId, unitExternalId: "unt-missing" })).rejects.toThrow("Wohnung");
+  await t.mutation(api.units.remove, { externalId: studio.externalId });
+  expect((await t.query(api.sensors.list, {}))[0]!.unitExternalId).toBeUndefined();
+});
+
+test("the demo reset keeps apartments created in the app", async () => {
+  const t = convexTest({ schema, modules });
+  const { externalId } = await t.mutation(api.units.create, { name: "Eigene Wohnung", city: "Berlin", building: "Neubau" });
+  await t.run((ctx) =>
+    ctx.db.insert("units", {
+      externalId: "unt-demo", ref: "LST-1", name: "Demo", unitType: "studio", propertyName: "Demo", buildingRef: "BLD-1",
+      address: "", city: "Berlin", country: "DE", maxOccupancy: 2,
+    }),
+  );
+  await t.mutation(internal.seed.acquireLock, { token: "reset" });
+  expect((await t.mutation(internal.seed.clearPage, { table: "units", token: "reset", cursor: null, deletedSoFar: 0 })).deleted).toBe(1);
+  expect((await t.query(api.units.list, {})).map((u) => u.externalId)).toEqual([externalId]);
+});

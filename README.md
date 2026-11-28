@@ -89,6 +89,43 @@ Bun's automatic env loading is disabled in `bunfig.toml`; the framework integrat
 
 All commands listed below run from the project root. Package-specific commands automatically run in the owning package directory so tools find their configuration and env files. Any additional standalone Node/Bun tools that use Varlock must also run in the owning app directory. `env:generate` only generates TypeScript files; it does not initialize environment values in a subsequent command.
 
+## Connecting real devices
+
+Real sensors are registered on the **Geräte** page (`/devices`) with a name and, optionally, the apartment they are installed in. The apartment can be changed later on the same page. New apartments can be added on the **Apartments** page with "Apartment hinzufügen". An apartment with a device assigned shows that device's live measurements instead of demo data. Each device gets its own URL, `https://<deployment>.convex.site/sensors/<key>`, shown on the page with a copy button. Anyone who knows the URL can send data, so there is no other secret. Deleting the device on the page invalidates the URL.
+
+Send measurements as an HTTP `POST` with a JSON body. The `Content-Type` header is optional:
+
+```bash
+curl -X POST https://<deployment>.convex.site/sensors/<key> -d '{"internetOk": true, "temperatureC": 21.4}'
+```
+
+- All fields are optional. A `{}` body works as a heartbeat. Additional number, boolean or text fields (e.g. `"rssi": -61`) are stored as-is and shown in the table.
+- `measuredAt` (Unix seconds, Unix ms or ISO string) sets the measurement time. Without it, or with an obviously wrong device clock, the receive time is used.
+- Buffered readings can be sent as an array `[{…}, {…}]` (max. 500). Readings with the same `measuredAt` are stored only once, so resending after a failed request is safe.
+- Response: `200 {"ok": true, "accepted": 1, "duplicates": 0}`, `400` with an error message for invalid JSON or field types, `404` for an unknown URL. A `GET` on the URL shows whether it is valid.
+
+ESP32 (Arduino) example:
+
+```cpp
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
+
+const char* SENSOR_URL = "https://<deployment>.convex.site/sensors/<key>"; // copy from the Geräte page
+
+int sendReading(bool internetOk, float temperatureC) {
+  WiFiClientSecure client;
+  client.setInsecure(); // skips certificate validation; fine for the prototype
+  HTTPClient http;
+  http.begin(client, SENSOR_URL);
+  String body = String("{\"internetOk\":") + (internetOk ? "true" : "false") + ",\"temperatureC\":" + String(temperatureC, 1) + "}";
+  int status = http.POST(body);
+  http.end();
+  return status; // anything other than 200: keep the reading and retry later
+}
+```
+
+Registered devices live in the `sensors` and `sensorReadings` tables. Each reading stores the apartment the device was assigned to when it arrived, so moving a device does not rewrite history. Devices reference apartments by their stable `externalId`. `bun run seed` does not touch devices, readings or apartments created in the app, and assignments to imported apartments survive a reset.
+
 ## Deployment
 
 Production frontend: [arbio-bhh26.vercel.app](https://arbio-bhh26.vercel.app).

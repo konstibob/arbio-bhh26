@@ -1,5 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Building2, Inbox, LayoutGrid, RotateCcw } from "lucide-react";
+import { Building2, Cpu, Inbox, LayoutGrid, RotateCcw } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { CURRENT_USER } from "@/domain/demo-data";
@@ -13,6 +13,7 @@ const NAV = [
   { to: "/", label: "Übersicht", icon: LayoutGrid },
   { to: "/apartments", label: "Apartments", icon: Building2 },
   { to: "/tickets", label: "Tickets", icon: Inbox },
+  { to: "/devices", label: "Geräte", icon: Cpu },
 ] as const;
 
 /** Navigation oben, damit Seiten wie die Ticket-Inbox die volle Breite bekommen. */
