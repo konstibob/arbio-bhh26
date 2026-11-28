@@ -6,7 +6,8 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   server: {
-    port: 3001,
+    // Matches ports.web in scripts/sync-env.mjs, so parallel worktrees don't collide.
+    port: process.env.CONDUCTOR_PORT ? Number(process.env.CONDUCTOR_PORT) + 2 : 3001,
   },
   resolve: {
     tsconfigPaths: true,

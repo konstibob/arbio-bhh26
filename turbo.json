@@ -37,12 +37,11 @@
       "passThroughEnv": [
         "*"
       ]
-    },
-    "dev:setup": {
-      "cache": false,
-      "interactive": true
     }
   },
+  "globalPassThroughEnv": [
+    "CONDUCTOR_PORT"
+  ],
   "globalEnv": [
     "CI",
     "NODE_ENV",

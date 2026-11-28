@@ -22,17 +22,11 @@ bun install
 
 ## Convex Setup
 
-This project uses Convex as a backend. You'll need to set up Convex before running the app:
+Development runs fully locally: `bun run dev` starts a local Convex backend without an account (no cloud project, no login prompt) next to the web app. Each checkout keeps its own database in `packages/backend/.convex/`, so Conductor worktrees never share data. In Conductor the ports come from the workspace's port block (`CONDUCTOR_PORT` for Convex, `+1` for HTTP actions, `+2` for the web app); elsewhere they are 3210, 3211 and 3001. The command prints both URLs on start.
 
-```bash
-bun run dev:setup
-```
+`bun run dev` also writes the local Convex client URL to `apps/web/.env`; to refresh it separately, run `bun run env:sync`. Keep backend environment variables in `packages/backend/.env.local`. A checkout that still has a cloud `CONVEX_DEPLOYMENT` in that file keeps using the cloud deployment; delete the file to switch to the local backend.
 
-Follow the prompts to create a new Convex project and connect it to your application.
-
-`bun run dev:setup` also copies the Convex client URL from `packages/backend/.env.local` to `apps/web/.env`. To refresh it separately, run `bun run env:sync`. Only the public client URL is copied; keep backend environment variables in `packages/backend/.env.local`.
-
-To rebuild the Arbio demo data, run this from the project root after the initial Convex setup:
+To fill a fresh local database, or rebuild the Arbio demo data, run this from the project root while `bun run dev` is running:
 
 ```bash
 bun run seed
@@ -50,8 +44,8 @@ Then, run the development server:
 bun run dev
 ```
 
-Open [http://localhost:3001](http://localhost:3001) in your browser to see the web application.
-Your app will connect to the Convex cloud backend automatically.
+Open the web URL printed at start ([http://localhost:3001](http://localhost:3001) outside Conductor) in your browser to see the web application.
+Your app connects to the local Convex backend automatically. The data stays until you delete `packages/backend/.convex/`.
 
 ## UI Customization
 
@@ -156,6 +150,7 @@ The stable production URL is shown in the workflow run summary. Feature branches
 │   ├── ui/          # Shared shadcn/ui components and styles
 │   ├── backend/     # Convex backend functions and schema
 │   │   ├── convex/    # Convex functions and schema
+│   │   ├── .convex/   # Local Convex database of this checkout (ignored)
 │   │   └── .env.local # Convex environment variables
 ```
 
@@ -165,16 +160,15 @@ Run these commands from the project root; no directory changes are needed. Addit
 
 Use `bun run <script>` for these package scripts. `bunx` runs CLI executables directly and bypasses the package directory forwarding configured here.
 
-- `bun run dev`: Start all applications in development mode
+- `bun run dev`: Start the local Convex backend and the web app in development mode
 - `bun run build`: Build all applications
 - `bun run start`: Start the web development server (alias for the web package's `start`)
 - `bun run serve`: Preview the built web application; run `bun run build` first
 - `bun run test`: Run backend seed regression tests and the web application's tests
 - `bun run dev:web`: Start only the web application
 - `bun run dev:server`: Start only the Convex backend development process
-- `bun run dev:setup`: Setup and configure your Convex project
 - `bun run seed`: Synchronize backend code and rebuild all Arbio demo data, replacing existing seed-managed data
 - `bun run seed:clear`: Delete all data in the tables managed by the seed
 - `bun run env:generate`: Regenerate the frontend environment types
-- `bun run env:sync`: Copy the Convex client URL into the frontend environment
+- `bun run env:sync`: Write the local Convex client URL into the frontend environment
 - `bun run check-types`: Check TypeScript types across the frontend, backend, and UI package

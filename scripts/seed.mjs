@@ -20,6 +20,7 @@ function convex(cliArgs) {
     // The installed CLI and its environment belong to the backend package.
     const child = spawn(process.execPath, ["run", "convex", ...cliArgs], {
       cwd: backendDir,
+      env: { ...process.env, CONVEX_AGENT_MODE: "anonymous" },
       stdio: ["inherit", "pipe", "inherit"],
     });
     let output = "";
