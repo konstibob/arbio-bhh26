@@ -4,6 +4,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@my-better-t-app/ui/com
 import { cn } from "@my-better-t-app/ui/lib/utils";
 import { humidityDrops, temperatureBand, type SensorHealth, type Wifi } from "./sensor-health";
 import { useRequestReading } from "./request-reading";
+import { useWorkflowThresholds } from "@/features/workflows/thresholds";
 
 const wifiText = { good: "WLAN gut", weak: "WLAN schwach", off: "Kein WLAN", unknown: "WLAN unbekannt" };
 const wifiShort = { good: "Gut", weak: "Schwach", off: "Aus", unknown: "–" };
@@ -117,10 +118,11 @@ export function SensorStatus({
   showIndicator?: boolean;
   showRefresh?: boolean;
 }) {
+  const thresholds = useWorkflowThresholds();
   const wifiTitle = wifiText[h.wifi] + (h.rssi === undefined ? "" : ` · ${h.rssi} dBm`);
-  const drops = h.humidity === undefined ? 0 : humidityDrops(h.humidity);
-  const humidityTitle = drops === 3 ? "Schimmelgefahr bei anhaltend hoher Luftfeuchte" : drops === 2 ? "Erhöhte Luftfeuchte" : "Luftfeuchtigkeit";
-  const band = h.temperature === undefined ? undefined : temperatureBand(h.temperature);
+  const drops = h.humidity === undefined ? 0 : humidityDrops(h.humidity, thresholds);
+  const humidityTitle = drops === 3 ? "Schimmelgefahr bei anhaltend hoher Luftfeuchtigkeit" : drops === 2 ? "Erhöhte Luftfeuchtigkeit" : "Luftfeuchtigkeit";
+  const band = h.temperature === undefined ? undefined : temperatureBand(h.temperature, thresholds);
   const chipBase = "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12.5px] font-medium leading-tight whitespace-nowrap";
 
   return <div className="flex flex-wrap items-center gap-1.5 tabular-nums">

@@ -33,7 +33,7 @@ const METRIC_LABELS = {
   wifi_down_minutes: { label: "WLAN ausgefallen länger als", unit: "Min." },
   temperature_below: { label: "Temperatur unter", unit: "°C" },
   temperature_above: { label: "Temperatur über", unit: "°C" },
-  humidity_above: { label: "Luftfeuchte über", unit: "%" },
+  humidity_above: { label: "Luftfeuchtigkeit über", unit: "%" },
 } as const;
 
 const ACTION_LABELS = {
@@ -558,7 +558,7 @@ function HeatingWorkflowEditor({
   const checkInMin = t.targetTempCheckInC ?? 20;
   const checkInMax = Math.max(checkInMin + 1, t.targetTempCheckInMaxC ?? 22);
 
-  const fmtTemp = (v: number) => `${Number.isInteger(v) ? v : v.toFixed(1).replace(".", ",")}°`;
+  const fmtTemp = (v: number) => `${v.toFixed(1).replace(".", ",")}°`;
 
   return (
     <>
@@ -566,7 +566,7 @@ function HeatingWorkflowEditor({
       <div>
         <SettingBand
           title="Raumklima-Bereiche"
-          description="Alle Temperatur- und Feuchtegrenzen direkt auf einer Skala statt einzelner Zahlenfelder."
+          description="Alle Temperatur- und Feuchtigkeitsgrenzen direkt auf einer Skala statt einzelner Zahlenfelder."
         >
           <ToggleRow
             label="Heizungs-Workflow aktiv"
@@ -576,30 +576,10 @@ function HeatingWorkflowEditor({
           />
 
           <div className="py-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div>
-                <div className="text-[13.5px] text-sa-ink">Temperatur-Korridor</div>
-                <div className="mt-0.5 text-[12px] text-sa-muted">
-                  Ziehe die Marker für Kälte-Alarm, Komfortzone und Hitze-Warnung
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-sa-muted">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="size-2 rounded-full bg-sa-red" />
-                  Alarm &lt; <strong className="font-mono font-medium text-sa-ink">{fmtTemp(coldAlert)}</strong>
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="size-2 rounded-full bg-sa-amber" />
-                  Kalt &lt; <strong className="font-mono font-medium text-sa-ink">{fmtTemp(minStay)}</strong>
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="size-2 rounded-full bg-sa-green" />
-                  Ideal
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="size-2 rounded-full bg-sa-red" />
-                  Warm &gt; <strong className="font-mono font-medium text-sa-ink">{fmtTemp(hotAlert)}</strong>
-                </span>
+            <div>
+              <div className="text-[13.5px] text-sa-ink">Temperatur-Korridor</div>
+              <div className="mt-0.5 text-[12px] text-sa-muted">
+                Ziehe die Marker für Kälte-Alarm, Komfortzone und Hitze-Warnung
               </div>
             </div>
 
@@ -626,25 +606,52 @@ function HeatingWorkflowEditor({
                 else setNum("hotAlertTempC", val);
               }}
             />
+
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="rounded-xl bg-sa-bg/85 px-3 py-2">
+                <div className="flex items-center gap-1.5 text-[11px] text-sa-muted">
+                  <span className="size-2 shrink-0 rounded-full bg-sa-red" />
+                  Alarm
+                </div>
+                <div className="mt-0.5 font-mono text-[12px] font-medium text-sa-ink tabular-nums">
+                  &lt; {fmtTemp(coldAlert)}C
+                </div>
+              </div>
+              <div className="rounded-xl bg-sa-bg/85 px-3 py-2">
+                <div className="flex items-center gap-1.5 text-[11px] text-sa-muted">
+                  <span className="size-2 shrink-0 rounded-full bg-sa-amber" />
+                  Kalt
+                </div>
+                <div className="mt-0.5 font-mono text-[12px] font-medium text-sa-ink tabular-nums">
+                  {fmtTemp(coldAlert)} – {fmtTemp(minStay)}C
+                </div>
+              </div>
+              <div className="rounded-xl bg-sa-bg/85 px-3 py-2">
+                <div className="flex items-center gap-1.5 text-[11px] text-sa-muted">
+                  <span className="size-2 shrink-0 rounded-full bg-sa-green" />
+                  Ideal
+                </div>
+                <div className="mt-0.5 font-mono text-[12px] font-medium text-sa-ink tabular-nums">
+                  {fmtTemp(minStay)} – {fmtTemp(hotAlert)}C
+                </div>
+              </div>
+              <div className="rounded-xl bg-sa-bg/85 px-3 py-2">
+                <div className="flex items-center gap-1.5 text-[11px] text-sa-muted">
+                  <span className="size-2 shrink-0 rounded-full bg-sa-red" />
+                  Warm
+                </div>
+                <div className="mt-0.5 font-mono text-[12px] font-medium text-sa-ink tabular-nums">
+                  &gt; {fmtTemp(hotAlert)}C
+                </div>
+              </div>
+            </div>
           </div>
 
           <div className="py-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div>
-                <div className="text-[13.5px] text-sa-ink">Luftfeuchte-Grenzen</div>
-                <div className="mt-0.5 text-[12px] text-sa-muted">
-                  Vorwarnung (gelb) und Schimmelgefahr-Alarm (rot) auf einem Balken
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-sa-muted">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="size-2 rounded-full bg-sa-amber" />
-                  Erhöht ab <strong className="font-mono font-medium text-sa-ink">{humWarn}%</strong>
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="size-2 rounded-full bg-sa-red" />
-                  Alarm ab <strong className="font-mono font-medium text-sa-ink">{humAlert}%</strong>
-                </span>
+            <div>
+              <div className="text-[13.5px] text-sa-ink">Luftfeuchtigkeits-Grenzen</div>
+              <div className="mt-0.5 text-[12px] text-sa-muted">
+                Vorwarnung (gelb) und Schimmelgefahr-Alarm (rot) auf einem Balken
               </div>
             </div>
 
@@ -660,7 +667,7 @@ function HeatingWorkflowEditor({
                 { to: 90, color: "#f4c7c2" },
               ]}
               thumbs={[
-                { id: "hwarn", value: humWarn, borderColor: "#c8932e", label: `${humWarn}%`, ariaLabel: "Luftfeuchte erhöht ab" },
+                { id: "hwarn", value: humWarn, borderColor: "#c8932e", label: `${humWarn}%`, ariaLabel: "Luftfeuchtigkeit erhöht ab" },
                 { id: "halert", value: humAlert, borderColor: "#e2665a", label: `${humAlert}%`, ariaLabel: "Schimmelgefahr-Alarm ab" },
               ]}
               onChange={(idx, val) => {
@@ -668,6 +675,36 @@ function HeatingWorkflowEditor({
                 else setNum("humidityAlertPct", val);
               }}
             />
+
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              <div className="rounded-xl bg-sa-bg/85 px-3 py-2">
+                <div className="flex items-center gap-1.5 text-[11px] text-sa-muted">
+                  <span className="size-2 shrink-0 rounded-full bg-sa-green" />
+                  Optimal
+                </div>
+                <div className="mt-0.5 font-mono text-[12px] font-medium text-sa-ink tabular-nums">
+                  &lt; {humWarn} %
+                </div>
+              </div>
+              <div className="rounded-xl bg-sa-bg/85 px-3 py-2">
+                <div className="flex items-center gap-1.5 text-[11px] text-sa-muted">
+                  <span className="size-2 shrink-0 rounded-full bg-sa-amber" />
+                  Erhöht
+                </div>
+                <div className="mt-0.5 font-mono text-[12px] font-medium text-sa-ink tabular-nums">
+                  {humWarn} – {humAlert - 1} %
+                </div>
+              </div>
+              <div className="rounded-xl bg-sa-bg/85 px-3 py-2">
+                <div className="flex items-center gap-1.5 text-[11px] text-sa-muted">
+                  <span className="size-2 shrink-0 rounded-full bg-sa-red" />
+                  Alarm
+                </div>
+                <div className="mt-0.5 font-mono text-[12px] font-medium text-sa-ink tabular-nums">
+                  &ge; {humAlert} %
+                </div>
+              </div>
+            </div>
           </div>
         </SettingBand>
 
@@ -683,8 +720,8 @@ function HeatingWorkflowEditor({
                   Gewünschter Temperaturbereich {t.preCheckInWindowHours ?? 6} Std. vor Anreise
                 </div>
               </div>
-              <span className="font-mono text-[12px] font-medium text-sa-ink">
-                {fmtTemp(checkInMin)} – {fmtTemp(checkInMax)}
+              <span className="font-mono text-[12px] font-medium text-sa-ink tabular-nums">
+                {fmtTemp(checkInMin)} – {fmtTemp(checkInMax)}C
               </span>
             </div>
 
@@ -693,7 +730,7 @@ function HeatingWorkflowEditor({
               max={25}
               step={0.5}
               minGap={1}
-              ticks={["16 °C", "18 °C", "20 °C", "22 °C", "25 °C"]}
+              ticks={["16 °C", "19 °C", "22 °C", "25 °C"]}
               zones={[
                 { to: checkInMin, color: "#ebebe6" },
                 { to: checkInMax, color: "#d9ebd0" },

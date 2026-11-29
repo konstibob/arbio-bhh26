@@ -125,7 +125,7 @@ export function ZoneRangeSlider({
             style={{ left: `${pct(thumb.value)}%`, borderColor: thumb.borderColor }}
             className="absolute top-1/2 z-10 -ml-2.5 -mt-2.5 size-5 cursor-grab rounded-full border-2 bg-white shadow-sm transition-transform hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-sa-brand/30 active:scale-110 active:cursor-grabbing"
           >
-            <span className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 font-mono text-[11px] font-semibold whitespace-nowrap text-sa-ink">
+            <span className="pointer-events-none absolute -top-6 left-1/2 -translate-x-1/2 font-mono text-[11px] font-semibold whitespace-nowrap text-sa-ink tabular-nums">
               {thumb.label}
             </span>
           </button>
