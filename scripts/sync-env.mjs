@@ -63,15 +63,23 @@ function canBind(port, host) {
         resolve(false);
       }
     });
-    server.listen({ port, host, exclusive: true }, () => {
+    const ipv6Only = host === "::" || host === "::1";
+    server.listen({ port, host, exclusive: true, ipv6Only }, () => {
       server.close(() => resolve(true));
     });
   });
 }
 
 export async function isPortFree(port) {
-  const [v4, v6] = await Promise.all([canBind(port, "127.0.0.1"), canBind(port, "::1")]);
-  return v4 && v6;
+  // Check wildcard AND loopback addresses sequentially. On macOS, binding
+  // 127.0.0.1 succeeds even when another process (like convex-local-backend)
+  // is already listening on 0.0.0.0:port.
+  for (const host of ["0.0.0.0", "127.0.0.1", "::", "::1"]) {
+    if (!(await canBind(port, host))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 async function isTripleFree(candidate) {
