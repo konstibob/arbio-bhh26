@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { parseGeminiJson } from "../convex/lib/gemini";
 import {
   buildDraftMessages,
   buildSearchQuery,
@@ -72,5 +73,21 @@ describe("providerStatusHelpers", () => {
     });
     expect(outageDraft.de).toContain("Vodafone");
     expect(outageDraft.en).toContain("outage");
+  });
+});
+
+describe("parseGeminiJson", () => {
+  test("parses plain JSON and fenced JSON blocks", () => {
+    const plain = parseGeminiJson<{ verdict: string }>('{"verdict":"ok"}');
+    expect(plain).toEqual({ verdict: "ok" });
+
+    const fenced = parseGeminiJson<{ draftMessageDe: string }>(
+      '```json\n{"draftMessageDe":"Hi Anna, alles gut!"}\n```',
+    );
+    expect(fenced?.draftMessageDe).toBe("Hi Anna, alles gut!");
+  });
+
+  test("returns null for invalid JSON", () => {
+    expect(parseGeminiJson("not json at all")).toBeNull();
   });
 });

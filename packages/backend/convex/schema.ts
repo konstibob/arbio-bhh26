@@ -387,8 +387,10 @@ export default defineSchema({
       }),
     ),
     summary: v.optional(v.string()),
+    summaryEn: v.optional(v.string()),
     draftMessageDe: v.optional(v.string()),
     draftMessageEn: v.optional(v.string()),
+    generatedBy: v.optional(v.union(v.literal("gemini"), v.literal("fallback"))),
     sources: v.array(
       v.object({
         title: v.string(),

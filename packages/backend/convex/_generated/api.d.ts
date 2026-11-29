@@ -11,6 +11,7 @@
 import type * as healthCheck from "../healthCheck.js";
 import type * as http from "../http.js";
 import type * as lib_demoMeasurements from "../lib/demoMeasurements.js";
+import type * as lib_gemini from "../lib/gemini.js";
 import type * as lib_providerStatusHelpers from "../lib/providerStatusHelpers.js";
 import type * as lib_seedRetry from "../lib/seedRetry.js";
 import type * as lib_sensorPayload from "../lib/sensorPayload.js";
@@ -34,6 +35,7 @@ declare const fullApi: ApiFromModules<{
   healthCheck: typeof healthCheck;
   http: typeof http;
   "lib/demoMeasurements": typeof lib_demoMeasurements;
+  "lib/gemini": typeof lib_gemini;
   "lib/providerStatusHelpers": typeof lib_providerStatusHelpers;
   "lib/seedRetry": typeof lib_seedRetry;
   "lib/sensorPayload": typeof lib_sensorPayload;
