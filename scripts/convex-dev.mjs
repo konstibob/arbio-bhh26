@@ -142,19 +142,14 @@ function syncLocalConfigPorts(ports) {
 
 const existingBackend = findWorktreeBackendProcess();
 if (existingBackend) {
-  if (existingBackend.orphaned) {
-    const stopped = await stopOrphanedBackend(existingBackend);
-    if (!stopped) {
-      console.error(
-        `Verwaistes Convex-Backend dieses Worktrees (PID ${existingBackend.pid}) ließ sich nicht beenden.`,
-      );
-      process.exit(1);
-    }
-  } else {
-    const portInfo = existingBackend.port ? ` auf Port ${existingBackend.port}` : "";
+  const portInfo = existingBackend.port ? ` auf Port ${existingBackend.port}` : "";
+  console.log(
+    `Beende laufendes Convex-Backend dieses Worktrees${portInfo} (PID ${existingBackend.pid}) …`,
+  );
+  const stopped = await stopOrphanedBackend(existingBackend);
+  if (!stopped) {
     console.error(
-      `In diesem Worktree läuft bereits ein Convex-Backend${portInfo} (PID ${existingBackend.pid}). ` +
-        `Bitte beende den laufenden dev-Prozess in diesem Worktree zuerst.`,
+      `Laufendes Convex-Backend dieses Worktrees (PID ${existingBackend.pid}) ließ sich nicht beenden.`,
     );
     process.exit(1);
   }

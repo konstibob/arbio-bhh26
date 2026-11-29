@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { convexTest } from "convex-test";
-import { internal } from "../convex/_generated/api";
+import { api, internal } from "../convex/_generated/api";
 import { internalMutation } from "../convex/_generated/server";
 import { v } from "convex/values";
 import schema from "../convex/schema";
@@ -8,6 +8,8 @@ import { retrySeedConflict } from "../convex/lib/seedRetry";
 
 const modules = {
   "../convex/seed.ts": () => import("../convex/seed"),
+  "../convex/units.ts": () => import("../convex/units"),
+  "../convex/sensors.ts": () => import("../convex/sensors"),
   "../convex/_generated/api.js": () => import("../convex/_generated/api.js"),
 };
 
@@ -67,13 +69,20 @@ test("clearing resumes after a partial clear and uses small batches", async () =
   expect(await t.run((ctx) => ctx.db.query("seedLock").collect())).toHaveLength(0);
 });
 
-test("mutation conflicts retry the failed block, while application errors propagate", async () => {
+test("mutation conflicts and write-rate limits retry the failed block, while application errors propagate", async () => {
   let calls = 0;
   expect(await retrySeedConflict(async () => {
     calls++;
     if (calls === 1) throw new Error('Documents read from or written to the "measurements" table changed while this mutation was being run and on every subsequent retry.');
     return 250;
   })).toBe(250);
+  expect(calls).toBe(2);
+  calls = 0;
+  expect(await retrySeedConflict(async () => {
+    calls++;
+    if (calls === 1) throw new Error("Too many writes per second. Your deployment is limited to 4 MiB bytes written per second.");
+    return 500;
+  }, { rateLimitDelayMs: 1 })).toBe(500);
   expect(calls).toBe(2);
   calls = 0;
   await expect(retrySeedConflict(async () => {
@@ -150,4 +159,23 @@ test("status reports committed batch progress and detects an expired worker", as
     await ctx.db.patch(lock._id, { expiresAt: Date.now() - 1 });
   });
   expect((await t.query(internal.seed.status, { jobId })).status).toBe("failed");
+});
+
+test("ensureDemoUnits populates the 10 demo apartments idempotently so sensors can be assigned without manual seeding", async () => {
+  const t = convexTest({ schema, modules, transactionLimits: true });
+  expect(await t.query(api.units.list)).toHaveLength(0);
+
+  const first = await t.mutation(api.units.ensureDemoUnits, {});
+  expect(first.inserted).toBe(10);
+  const units = await t.query(api.units.list);
+  expect(units).toHaveLength(10);
+
+  const second = await t.mutation(api.units.ensureDemoUnits, {});
+  expect(second.inserted).toBe(0);
+
+  const registered = await t.mutation(api.sensors.register, {
+    name: "ESP Test",
+    unitExternalId: "unt-a80ad179fd0b",
+  });
+  expect(registered.sensorId).toBeDefined();
 });

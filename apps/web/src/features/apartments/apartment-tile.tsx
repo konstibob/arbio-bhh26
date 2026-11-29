@@ -4,7 +4,7 @@ import { occupancyLabel } from "@/domain/i18n";
 import type { ListFilters, ListOrigin } from "@/domain/search";
 import { useI18n, type ApartmentView } from "@/domain/store";
 import { ticketSummary } from "@/features/apartments/condition";
-import { SensorIndicator, SensorRefreshButton, SensorStatus } from "@/features/devices/sensor-status";
+import { SensorIndicator, SensorStatus } from "@/features/devices/sensor-status";
 import { DayStrip } from "@/ui/primitives";
 
 export function ApartmentHealth({
@@ -67,19 +67,18 @@ export function ApartmentTile({
           className="truncate text-[16px] leading-snug tracking-tight after:absolute after:inset-0 after:rounded-2xl hover:underline"
           title={a.name}>{title}</Link>
       </div>
-      <div className="flex shrink-0 items-center gap-1.5">
-        {badge && (
+      {badge && (
+        <div className="flex shrink-0 items-center gap-1.5">
           <span className={cn(
             "rounded-full px-2 py-0.5 text-[11px] font-medium",
             a.live ? "bg-sa-green-soft text-[#248448]" : "bg-sa-bg text-sa-muted",
           )}>
             {badge}
           </span>
-        )}
-        {single && <SensorRefreshButton hardwareId={single.hardwareId} demo={single.demo} size="sm" />}
-      </div>
+        </div>
+      )}
     </div>
-    <ApartmentHealth apartment={a} inlineHeader />
+    <ApartmentHealth apartment={a} inlineHeader hideRefresh />
     <DayStrip cells={a.strip} />
     <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-sa-muted">
       {!a.createdInApp && <span>{occupancyLabel(a.occupancy, lang)}</span>}

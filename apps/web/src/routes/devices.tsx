@@ -3,7 +3,7 @@ import type { FunctionReturnType } from "convex/server";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { Plus } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { LiveLoader } from "@/components/loader";
@@ -284,9 +284,23 @@ function DevicesPage() {
   const { t } = useI18n();
   const sensors = useQuery(api.sensors.list);
   const units = useQuery(api.units.list);
+  const ensureDemoUnits = useMutation(api.units.ensureDemoUnits);
+  const seededUnitsRef = useRef(false);
   const now = useNow();
   const [addingApartment, setAddingApartment] = useState(false);
   const [onApartmentCreated, setOnApartmentCreated] = useState<((unitExternalId: string) => void) | null>(null);
+
+  useEffect(() => {
+    if (seededUnitsRef.current || units === undefined) return;
+    if (units.some((u) => !u.createdInApp)) {
+      seededUnitsRef.current = true;
+      return;
+    }
+    seededUnitsRef.current = true;
+    void ensureDemoUnits().catch(() => {
+      seededUnitsRef.current = false;
+    });
+  }, [units, ensureDemoUnits]);
 
   const openAddApartment = (callback?: (unitExternalId: string) => void) => {
     setOnApartmentCreated(() => callback ?? null);

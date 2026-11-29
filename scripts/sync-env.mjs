@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
@@ -7,6 +8,7 @@ import { fileURLToPath } from "node:url";
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const FRONTEND_ENV = join(REPO_ROOT, "apps/web/.env");
 const PORTS_FILE = join(REPO_ROOT, ".worktree-ports.json");
+const BACKEND_DB_PATH = join(REPO_ROOT, "packages/backend/.convex/local/default/convex_local_backend.sqlite3");
 
 const WORKTREE_PORT_START = 41000;
 const WORKTREE_PORT_SLOTS = 900; // 41000..49990 in 10er-Schritten
@@ -166,9 +168,39 @@ export function syncWebEnv(resolved = ports) {
   );
 }
 
+function findRunningWorktreeBackendPorts() {
+  try {
+    const output = execFileSync("ps", ["-eo", "args="], { encoding: "utf8" });
+    const canonicalDb = canonicalPath(BACKEND_DB_PATH);
+    for (const line of output.split("\n")) {
+      if (!line.includes("convex-local-backend")) continue;
+      if (!line.includes(canonicalDb) && !line.includes(BACKEND_DB_PATH)) continue;
+      const cloudMatch = line.match(/--port\s+(\d+)/);
+      const siteMatch = line.match(/--site-proxy-port\s+(\d+)/);
+      if (cloudMatch) {
+        const convex = Number(cloudMatch[1]);
+        const convexSite = siteMatch ? Number(siteMatch[1]) : convex + 1;
+        return { convex, convexSite };
+      }
+    }
+  } catch {
+    // Ignore on platforms without `ps`.
+  }
+  return null;
+}
+
 if (process.argv[1] && canonicalPath(process.argv[1]) === canonicalPath(fileURLToPath(import.meta.url))) {
-  const resolved = await resolveAvailablePorts();
-  syncWebEnv(resolved);
-  const note = resolved.fallback ? " (automatisch auf freien Port ausgewichen)" : "";
-  console.log(`Convex: http://127.0.0.1:${resolved.convex} · Web: http://localhost:${resolved.web}${note}`);
+  const runningBackend = findRunningWorktreeBackendPorts();
+  if (runningBackend) {
+    const preferred = defaultPortsFor();
+    const web = runningBackend.convex === preferred.convex ? preferred.web : runningBackend.convex + 2;
+    const resolved = { ...runningBackend, web };
+    syncWebEnv(resolved);
+    console.log(`Convex läuft bereits: http://127.0.0.1:${resolved.convex} · Web: http://localhost:${resolved.web}`);
+  } else {
+    const resolved = await resolveAvailablePorts();
+    syncWebEnv(resolved);
+    const note = resolved.fallback ? " (automatisch auf freien Port ausgewichen)" : "";
+    console.log(`Convex: http://127.0.0.1:${resolved.convex} · Web: http://localhost:${resolved.web}${note}`);
+  }
 }
