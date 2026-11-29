@@ -3,16 +3,13 @@ import type { Id } from "@my-better-t-app/backend/convex/_generated/dataModel";
 import { cn } from "@my-better-t-app/ui/lib/utils";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { Bell, Flame, Plus, RotateCcw, Save, Trash2, Wifi } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { ChevronDown, Plus, Trash2 } from "lucide-react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { LiveLoader } from "@/components/loader";
-import { useApartments } from "@/domain/store";
-import { healthNeedsAttention } from "@/features/devices/sensor-health";
-import { useWorkflowThresholds } from "@/features/workflows/thresholds";
-import { PageHeader } from "@/ui/page";
-import { Button, Card, MonoLabel } from "@/ui/primitives";
+import { ZoneRangeSlider } from "@/features/workflows/range-slider";
+import { Button } from "@/ui/primitives";
 
 export const Route = createFileRoute("/workflows")({
   component: WorkflowsPage,
@@ -53,7 +50,88 @@ const TARGET_TEAMS = [
   "Reinigungskraft",
 ] as const;
 
-function NumberField({
+const PLAIN_ESCALATION_LABELS: Record<string, { title: string; hint: string }> = {
+  "wlan-handover": {
+    title: "Keine Übernahme",
+    hint: "Lokales PM reagiert nicht",
+  },
+  "wlan-p2-sla": {
+    title: "Gast noch ohne WLAN",
+    hint: "Bei aktivem Aufenthalt oder Anreise",
+  },
+  "wlan-empty-escalate": {
+    title: "Leerstand offline",
+    hint: "Nach Beobachtungszeit ohne Gast",
+  },
+  "heat-01-unclaimed": {
+    title: "Auftrag nicht übernommen",
+    hint: "Reinigung reagiert nicht → Übergabe an PM",
+  },
+  "heat-02-no-finding": {
+    title: "Erstprüfung ohne Befund",
+    hint: "Ursache unklar → direkt an Property Management",
+  },
+  "heat-03-no-appointment": {
+    title: "Kein Termin vom Fachpartner",
+    hint: "Fachfirma ohne Zusage → PM fasst nach",
+  },
+  "heat-04-fix-insufficient": {
+    title: "Temperatur steigt nicht",
+    hint: "Maßnahme reicht nicht → erneute Prüfung",
+  },
+  "heat-05-checkin-risk": {
+    title: "Anreise gefährdet",
+    hint: "Zieltemperatur vor Check-in nicht erreichbar",
+  },
+};
+
+function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={cn(
+        "relative inline-flex h-[20px] w-[36px] shrink-0 items-center rounded-full transition-colors",
+        checked ? "bg-sa-brand" : "bg-[#d4d4cf]",
+      )}
+    >
+      <span
+        className={cn(
+          "inline-block size-[15px] rounded-full bg-white shadow-xs transition-transform",
+          checked ? "translate-x-[18px]" : "translate-x-[2.5px]",
+        )}
+      />
+    </button>
+  );
+}
+
+/** Ruhiges 2-Spalten-Band: links Titel & Zweck, rechts reine weiße Karte ohne Deko. */
+function SettingBand({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="grid items-start gap-4 border-b border-sa-line py-7 last:border-b-0 md:grid-cols-[240px_1fr] md:gap-8">
+      <div className="pt-1">
+        <h2 className="text-[14px] font-medium text-sa-ink">{title}</h2>
+        <p className="mt-1 text-[12.5px] leading-relaxed text-sa-muted">{description}</p>
+      </div>
+      <div className="rounded-2xl bg-sa-card px-5 py-1">
+        <div className="divide-y divide-sa-line/80">{children}</div>
+      </div>
+    </section>
+  );
+}
+
+function NumberRow({
   label,
   hint,
   value,
@@ -73,12 +151,12 @@ function NumberField({
   onChange: (v: number) => void;
 }) {
   return (
-    <label className="flex items-center justify-between gap-4 rounded-xl bg-sa-bg/80 px-3.5 py-2.5">
+    <label className="flex items-center justify-between gap-4 py-3.5">
       <div className="min-w-0">
-        <div className="text-[13.5px] font-medium text-sa-ink">{label}</div>
-        {hint && <div className="text-[11.5px] text-sa-muted">{hint}</div>}
+        <div className="text-[13.5px] text-sa-ink">{label}</div>
+        {hint && <div className="mt-0.5 text-[12px] text-sa-muted">{hint}</div>}
       </div>
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-2">
         <input
           type="number"
           value={value}
@@ -89,38 +167,37 @@ function NumberField({
             const parsed = Number(e.target.value);
             if (!Number.isNaN(parsed)) onChange(parsed);
           }}
-          className="w-20 rounded-lg border border-sa-line bg-white px-2.5 py-1 text-right font-mono text-[13px] font-medium tabular-nums outline-none focus:border-sa-brand"
+          className="w-[68px] rounded-lg border border-sa-line bg-white px-2.5 py-1.5 text-right font-mono text-[13px] text-sa-ink tabular-nums outline-none transition-colors focus:border-sa-brand"
         />
-        <span className="w-10 text-[12px] text-sa-muted">{unit}</span>
+        <span className="w-11 text-[12px] text-sa-muted">{unit}</span>
       </div>
     </label>
   );
 }
 
-function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
+function ToggleRow({
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={() => onChange(!checked)}
-      className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
-        checked ? "bg-sa-brand" : "bg-sa-grey",
-      )}
-    >
-      <span
-        className={cn(
-          "inline-block size-3.5 rounded-full bg-white shadow-xs transition-transform",
-          checked ? "translate-x-[18px]" : "translate-x-[3px]",
-        )}
-      />
-    </button>
+    <div className="flex items-center justify-between gap-4 py-3.5">
+      <div className="min-w-0">
+        <div className="text-[13.5px] text-sa-ink">{label}</div>
+        {hint && <div className="mt-0.5 text-[12px] text-sa-muted">{hint}</div>}
+      </div>
+      <Toggle checked={checked} onChange={onChange} label={label} />
+    </div>
   );
 }
 
-function EscalationList({
+function EscalationRows({
   steps,
   onChange,
 }: {
@@ -131,54 +208,111 @@ function EscalationList({
     onChange(steps.map((s) => (s.id === id ? { ...s, ...patch } : s)));
 
   return (
-    <div className="grid gap-2.5">
-      {steps.map((step) => (
-        <div
-          key={step.id}
-          className={cn(
-            "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sa-line px-4 py-3 transition-opacity",
-            step.active ? "bg-white" : "bg-sa-bg/50 opacity-60",
-          )}
-        >
-          <div className="min-w-[220px] flex-1">
-            <div className="flex items-center gap-2">
-              <span className="text-[13.5px] font-semibold">{step.label}</span>
-              <span className="rounded-full bg-sa-chip px-2 py-0.5 text-[11px] text-sa-muted">
-                {step.fromTeam} → {step.toTeam}
-              </span>
+    <>
+      {steps.map((step) => {
+        const plain = PLAIN_ESCALATION_LABELS[step.id];
+        return (
+          <div
+            key={step.id}
+            className={cn(
+              "flex flex-wrap items-center justify-between gap-3 py-3.5 transition-opacity",
+              !step.active && "opacity-45",
+            )}
+          >
+            <div className="min-w-[200px] flex-1">
+              <div className="text-[13.5px] text-sa-ink">
+                {plain?.title ?? step.label}{" "}
+                <span className="text-sa-muted">→ {step.toTeam}</span>
+              </div>
+              <div className="mt-0.5 text-[12px] text-sa-muted">{plain?.hint ?? step.trigger}</div>
             </div>
-            <p className="mt-0.5 text-[12px] text-sa-muted">{step.trigger}</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11.5px] text-sa-muted">
-                {step.timing === "before_checkin" ? "Spätestens" : "Nach"}
-              </span>
-              <input
-                type="number"
-                min={1}
-                max={1440}
-                value={step.afterMinutes}
-                onChange={(e) => {
-                  const n = Number(e.target.value);
-                  if (!Number.isNaN(n) && n >= 0) update(step.id, { afterMinutes: n });
-                }}
-                className="w-16 rounded-lg border border-sa-line bg-sa-bg px-2 py-1 text-right font-mono text-[12.5px] font-medium outline-none focus:border-sa-brand"
-              />
-              <span className="text-[11.5px] text-sa-muted">
-                {step.timing === "before_checkin" ? "Min. vor Check-in" : "Min."}
-              </span>
+            <div className="flex shrink-0 items-center gap-3">
+              <div className="flex items-center gap-1.5">
+                {step.timing === "before_checkin" && (
+                  <span className="text-[11.5px] text-sa-muted">Spätestens</span>
+                )}
+                <input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  value={step.afterMinutes}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    if (!Number.isNaN(n) && n >= 0) update(step.id, { afterMinutes: n });
+                  }}
+                  className="w-[60px] rounded-lg border border-sa-line bg-white px-2 py-1 text-right font-mono text-[12.5px] text-sa-ink tabular-nums outline-none focus:border-sa-brand"
+                />
+                <span className="text-[12px] text-sa-muted">
+                  {step.timing === "before_checkin" ? "Min. vor Check-in" : "Min."}
+                </span>
+              </div>
+              <Toggle checked={step.active} onChange={(v) => update(step.id, { active: v })} label={step.label} />
             </div>
-            <Toggle checked={step.active} onChange={(v) => update(step.id, { active: v })} label={step.label} />
           </div>
+        );
+      })}
+    </>
+  );
+}
+
+function WorkflowsHeader({
+  tab,
+  onTabChange,
+  onSave,
+  onReset,
+  saving,
+}: {
+  tab: TabKey;
+  onTabChange: (t: TabKey) => void;
+  onSave?: () => void;
+  onReset?: () => void;
+  saving?: boolean;
+}) {
+  return (
+    <header className="flex flex-wrap items-end justify-between gap-4 border-b border-sa-line pb-0">
+      <div>
+        <h1 className="text-[30px] font-normal tracking-tight text-sa-ink">Workflows</h1>
+        <nav className="mt-5 flex gap-6">
+          {[
+            { key: "wlan" as const, label: "WLAN-Störung" },
+            { key: "heating" as const, label: "Heizung" },
+            { key: "rules" as const, label: "Eigene Reminder" },
+          ].map(({ key, label }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => onTabChange(key)}
+              className={cn(
+                "-mb-px border-b-2 pb-3 text-[13.5px] transition-colors",
+                tab === key
+                  ? "border-sa-brand font-medium text-sa-ink"
+                  : "border-transparent text-sa-muted hover:text-sa-ink",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+      </div>
+
+      {onSave && onReset && (
+        <div className="flex items-center gap-2 pb-3">
+          <Button variant="ghost" onClick={onReset} className="px-3.5 py-1.5 text-[12.5px]">
+            Zurücksetzen
+          </Button>
+          <Button onClick={onSave} disabled={saving} className="px-4 py-1.5 text-[12.5px]">
+            {saving ? "Speichert …" : "Speichern"}
+          </Button>
         </div>
-      ))}
-    </div>
+      )}
+    </header>
   );
 }
 
 function WlanWorkflowEditor({
   initial,
+  tab,
+  onTabChange,
 }: {
   initial: {
     active: boolean;
@@ -186,6 +320,8 @@ function WlanWorkflowEditor({
     options: Record<string, string | boolean | number>;
     escalations: EscalationStep[];
   };
+  tab: TabKey;
+  onTabChange: (t: TabKey) => void;
 }) {
   const saveConfig = useMutation(api.workflows.saveConfig);
   const resetConfig = useMutation(api.workflows.resetConfig);
@@ -193,6 +329,7 @@ function WlanWorkflowEditor({
   const [t, setT] = useState(initial.thresholds);
   const [o, setO] = useState(initial.options);
   const [escalations, setEscalations] = useState(initial.escalations);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -209,7 +346,7 @@ function WlanWorkflowEditor({
     setSaving(true);
     try {
       await saveConfig({ key: "wlan", active, thresholds: t, options: o, escalations });
-      toast.success("WLAN-Workflow gespeichert – Richtwerte sind sofort aktiv");
+      toast.success("WLAN-Workflow gespeichert");
     } catch {
       toast.error("Speichern fehlgeschlagen");
     } finally {
@@ -219,146 +356,154 @@ function WlanWorkflowEditor({
 
   const reset = async () => {
     await resetConfig({ key: "wlan" });
-    toast.success("WLAN-Workflow auf Standard zurückgesetzt");
+    toast.success("Auf Standardwerte zurückgesetzt");
   };
 
   return (
-    <div className="grid gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Toggle checked={active} onChange={setActive} label="WLAN-Workflow aktiv" />
-          <span className="text-[13.5px] font-medium">
-            {active ? "WLAN-Störungs-Workflow aktiv" : "WLAN-Workflow pausiert"}
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" onClick={reset}>
-            <RotateCcw className="size-3.5" /> Standard
-          </Button>
-          <Button onClick={save} disabled={saving}>
-            <Save className="size-3.5" /> {saving ? "Speichert …" : "Änderungen speichern"}
-          </Button>
-        </div>
-      </div>
+    <>
+      <WorkflowsHeader tab={tab} onTabChange={onTabChange} onSave={save} onReset={reset} saving={saving} />
+      <div>
+      <SettingBand
+        title="Sensor"
+        description="Ab wann ein Ausfall oder schwaches Signal erkannt wird."
+      >
+        <ToggleRow
+          label="WLAN-Workflow aktiv"
+          hint="Automatische Störungserkennung und Eskalation für alle Apartments"
+          checked={active}
+          onChange={setActive}
+        />
+        <NumberRow
+          label="Störung auslösen nach"
+          hint="Ohne Lebenszeichen vom Sensor"
+          value={t.heartbeatTimeoutMin ?? 9}
+          unit="Min."
+          min={3}
+          max={120}
+          onChange={(v) => setNum("heartbeatTimeoutMin", v)}
+        />
+        <NumberRow
+          label="Schwaches WLAN warnen"
+          hint="Gelbe Markierung auf der Geräteseite"
+          value={t.weakRssiDbm ?? -70}
+          unit="dBm"
+          min={-95}
+          max={-40}
+          onChange={(v) => setNum("weakRssiDbm", v)}
+        />
+      </SettingBand>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="grid gap-3 p-5">
-          <MonoLabel>01 · Störung erkennen (Sensor & Heartbeat)</MonoLabel>
-          <NumberField
-            label="Messintervall ESP"
-            hint="Standard laut WLAN-Workflow: alle 3 Minuten"
-            value={t.measurementIntervalMin ?? 3}
-            unit="Min."
-            min={1}
-            max={60}
-            onChange={(v) => setNum("measurementIntervalMin", v)}
-          />
-          <NumberField
-            label="Auffällige Tests in Folge"
-            hint="Ab dieser Anzahl wird eine Störung ausgelöst"
-            value={t.consecutiveFailures ?? 3}
-            unit="Tests"
-            min={1}
-            max={10}
-            onChange={(v) => setNum("consecutiveFailures", v)}
-          />
-          <NumberField
-            label="Heartbeat-Timeout (Live)"
-            hint="Ohne Bericht → Status „Sensor offline“"
-            value={t.heartbeatTimeoutMin ?? 9}
-            unit="Min."
-            min={3}
-            max={120}
-            onChange={(v) => setNum("heartbeatTimeoutMin", v)}
-          />
-          <NumberField
-            label="Schwaches WLAN-Signal ab (Live)"
-            hint="RSSI-Grenze für gelbe Warnung auf Geräten"
-            value={t.weakRssiDbm ?? -70}
-            unit="dBm"
-            min={-95}
-            max={-40}
-            onChange={(v) => setNum("weakRssiDbm", v)}
-          />
-        </Card>
+      <SettingBand
+        title="Gastkommunikation"
+        description="Wann Gäste informiert werden und wann Ruhe herrscht."
+      >
+        <ToggleRow
+          label="Nachtruhe (02:00–06:00)"
+          hint="Nachrichten erst ab 06:00 versenden"
+          checked={Boolean(o.quietHoursEnabled ?? true)}
+          onChange={(v) => setOpt("quietHoursEnabled", v)}
+        />
+        <NumberRow
+          label="Sofort dringend vor Check-in"
+          hint="Wenn ein Gast bald anreist"
+          value={t.arrivalUrgentHours ?? 2}
+          unit="Std."
+          min={1}
+          max={12}
+          onChange={(v) => setNum("arrivalUrgentHours", v)}
+        />
+      </SettingBand>
 
-        <Card className="grid gap-3 p-5">
-          <MonoLabel>02 · Dringlichkeit & Gast-Kommunikation</MonoLabel>
-          <NumberField
-            label="Anreise dringend (→ P2 · 2 Std.)"
-            hint="Wenn Check-in unmittelbar bevorsteht"
-            value={t.arrivalUrgentHours ?? 2}
-            unit="Std."
-            min={1}
-            max={12}
-            onChange={(v) => setNum("arrivalUrgentHours", v)}
-          />
-          <NumberField
-            label="Anreise bald (→ P3 · gleicher Tag)"
-            hint="Wohnung leer, aber Check-in steht an"
-            value={t.arrivalSoonHours ?? 24}
-            unit="Std."
-            min={2}
-            max={72}
-            onChange={(v) => setNum("arrivalSoonHours", v)}
-          />
-          <NumberField
-            label="Geschäftsaufenthalt ab (→ P2)"
-            hint="Remote-Worker / längere Business-Buchung"
-            value={t.businessStayMinNights ?? 3}
-            unit="Nächte"
-            min={1}
-            max={30}
-            onChange={(v) => setNum("businessStayMinNights", v)}
-          />
-          <NumberField
-            label="Leerstand-Beobachtung vor P4"
-            hint="Ohne Gast erst beobachten, dann P4-Ticket"
-            value={t.observationHours ?? 3}
-            unit="Std."
-            min={1}
-            max={24}
-            onChange={(v) => setNum("observationHours", v)}
-          />
-          <div className="flex items-center justify-between rounded-xl bg-sa-bg/80 px-3.5 py-2.5">
-            <div>
-              <div className="text-[13.5px] font-medium">Nachtruhe für Gast-Push (02:00–06:00)</div>
-              <div className="text-[11.5px] text-sa-muted">Bei aktivem Aufenthalt Push auf 06:00 verzögern</div>
-            </div>
-            <Toggle
-              checked={Boolean(o.quietHoursEnabled ?? true)}
-              onChange={(v) => setOpt("quietHoursEnabled", v)}
-              label="Nachtruhe aktiv"
-            />
-          </div>
-        </Card>
-      </div>
+      <SettingBand
+        title="Eskalation"
+        description="Was passiert, wenn ein Vorfall liegen bleibt."
+      >
+        <EscalationRows steps={escalations} onChange={setEscalations} />
+      </SettingBand>
 
-      <Card className="grid gap-3 p-5">
-        <div className="flex items-center justify-between">
-          <MonoLabel>03 · Eskalationen & Abschluss</MonoLabel>
-          <div className="flex items-center gap-4 text-[12.5px] text-sa-muted">
-            <label className="flex items-center gap-2">
-              Kontrolltests zum Schließen:
-              <input
-                type="number"
+      <div className="pt-5">
+        <button
+          type="button"
+          onClick={() => setShowAdvanced((v) => !v)}
+          className="inline-flex items-center gap-1.5 text-[12.5px] text-sa-muted transition-colors hover:text-sa-ink"
+        >
+          <ChevronDown className={cn("size-3.5 transition-transform", showAdvanced && "rotate-180")} />
+          Erweiterte Sensor- &amp; Prioritätsdetails
+        </button>
+
+        {showAdvanced && (
+          <div className="mt-4">
+            <SettingBand
+              title="Erweitert"
+              description="Technische Detailwerte für Messintervall, Kontrolltests und Leerstand."
+            >
+              <NumberRow
+                label="Messintervall ESP"
+                hint="Abstand zwischen zwei automatischen Verbindungstests"
+                value={t.measurementIntervalMin ?? 3}
+                unit="Min."
+                min={1}
+                max={60}
+                onChange={(v) => setNum("measurementIntervalMin", v)}
+              />
+              <NumberRow
+                label="Fehlgeschlagene Tests bis Störung"
+                hint="Anzahl auffälliger Messungen in Folge"
+                value={t.consecutiveFailures ?? 3}
+                unit="Tests"
                 min={1}
                 max={10}
-                value={t.controlTestsRequired ?? 3}
-                onChange={(e) => setNum("controlTestsRequired", Number(e.target.value) || 3)}
-                className="w-14 rounded-lg border border-sa-line bg-sa-bg px-2 py-0.5 text-right font-mono text-[12.5px] text-sa-ink"
+                onChange={(v) => setNum("consecutiveFailures", v)}
               />
-            </label>
+              <NumberRow
+                label="Kontrolltests zum Schließen"
+                hint="Stabile Messungen in Folge für automatische Entwarnung"
+                value={t.controlTestsRequired ?? 3}
+                unit="Tests"
+                min={1}
+                max={10}
+                onChange={(v) => setNum("controlTestsRequired", v)}
+              />
+              <NumberRow
+                label="Anreise am selben Tag vorwarnen"
+                hint="Wohnung leer, aber Check-in steht bevor"
+                value={t.arrivalSoonHours ?? 24}
+                unit="Std."
+                min={2}
+                max={72}
+                onChange={(v) => setNum("arrivalSoonHours", v)}
+              />
+              <NumberRow
+                label="Geschäftsaufenthalt ab"
+                hint="Remote-Worker erhalten höhere Priorität"
+                value={t.businessStayMinNights ?? 3}
+                unit="Nächte"
+                min={1}
+                max={30}
+                onChange={(v) => setNum("businessStayMinNights", v)}
+              />
+              <NumberRow
+                label="Leerstand erst beobachten"
+                hint="Wartezeit ohne Gast vor Ticket-Anlage"
+                value={t.observationHours ?? 3}
+                unit="Std."
+                min={1}
+                max={24}
+                onChange={(v) => setNum("observationHours", v)}
+              />
+            </SettingBand>
           </div>
-        </div>
-        <EscalationList steps={escalations} onChange={setEscalations} />
-      </Card>
-    </div>
+        )}
+      </div>
+      </div>
+    </>
   );
 }
 
 function HeatingWorkflowEditor({
   initial,
+  tab,
+  onTabChange,
 }: {
   initial: {
     active: boolean;
@@ -366,6 +511,8 @@ function HeatingWorkflowEditor({
     options: Record<string, string | boolean | number>;
     escalations: EscalationStep[];
   };
+  tab: TabKey;
+  onTabChange: (t: TabKey) => void;
 }) {
   const saveConfig = useMutation(api.workflows.saveConfig);
   const resetConfig = useMutation(api.workflows.resetConfig);
@@ -373,6 +520,7 @@ function HeatingWorkflowEditor({
   const [t, setT] = useState(initial.thresholds);
   const [o, setO] = useState(initial.options);
   const [escalations, setEscalations] = useState(initial.escalations);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -389,7 +537,7 @@ function HeatingWorkflowEditor({
     setSaving(true);
     try {
       await saveConfig({ key: "heating", active, thresholds: t, options: o, escalations });
-      toast.success("Heizungs-Workflow & Richtwerte gespeichert – sofort live aktiv");
+      toast.success("Heizungs-Workflow gespeichert");
     } catch {
       toast.error("Speichern fehlgeschlagen");
     } finally {
@@ -399,134 +547,228 @@ function HeatingWorkflowEditor({
 
   const reset = async () => {
     await resetConfig({ key: "heating" });
-    toast.success("Heizungs-Workflow auf Standard zurückgesetzt");
+    toast.success("Auf Standardwerte zurückgesetzt");
   };
 
+  const coldAlert = t.coldAlertTempC ?? 15;
+  const minStay = Math.max(coldAlert + 1, t.minTempStayC ?? 18);
+  const hotAlert = Math.max(minStay + 1, t.hotAlertTempC ?? 25);
+  const humWarn = t.humidityWarnPct ?? 60;
+  const humAlert = Math.max(humWarn + 2, t.humidityAlertPct ?? 70);
+  const checkInMin = t.targetTempCheckInC ?? 20;
+  const checkInMax = Math.max(checkInMin + 1, t.targetTempCheckInMaxC ?? 22);
+
+  const fmtTemp = (v: number) => `${Number.isInteger(v) ? v : v.toFixed(1).replace(".", ",")}°`;
+
   return (
-    <div className="grid gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Toggle checked={active} onChange={setActive} label="Heizungs-Workflow aktiv" />
-          <span className="text-[13.5px] font-medium">
-            {active ? "Heizung-Workflow & Raumklima-Richtwerte aktiv" : "Heizungs-Workflow pausiert"}
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" onClick={reset}>
-            <RotateCcw className="size-3.5" /> Standard
-          </Button>
-          <Button onClick={save} disabled={saving}>
-            <Save className="size-3.5" /> {saving ? "Speichert …" : "Änderungen speichern"}
-          </Button>
-        </div>
-      </div>
+    <>
+      <WorkflowsHeader tab={tab} onTabChange={onTabChange} onSave={save} onReset={reset} saving={saving} />
+      <div>
+        <SettingBand
+          title="Raumklima-Bereiche"
+          description="Alle Temperatur- und Feuchtegrenzen direkt auf einer Skala statt einzelner Zahlenfelder."
+        >
+          <ToggleRow
+            label="Heizungs-Workflow aktiv"
+            hint="Automatische Raumklima-Prüfung für alle Apartments"
+            checked={active}
+            onChange={setActive}
+          />
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="grid gap-3 p-5">
-          <MonoLabel>01 · Temperatur-Richtwerte (wirken sofort live)</MonoLabel>
-          <NumberField
-            label="Untergrenze im Aufenthalt (Kalt)"
-            hint="Darunter wird Temperatur blau markiert & Heizung geprüft"
-            value={t.minTempStayC ?? 18}
-            unit="°C"
-            min={10}
-            max={24}
-            step={0.5}
-            onChange={(v) => setNum("minTempStayC", v)}
-          />
-          <NumberField
-            label="Kritischer Kälte-Alarm"
-            hint="Darunter roter Alarm auf Übersicht & Geräten"
-            value={t.coldAlertTempC ?? 15}
-            unit="°C"
-            min={5}
-            max={20}
-            step={0.5}
-            onChange={(v) => setNum("coldAlertTempC", v)}
-          />
-          <NumberField
-            label="Obergrenze (Zu warm)"
-            hint="Darüber rote Warnung auf Geräten"
-            value={t.hotAlertTempC ?? 25}
-            unit="°C"
-            min={22}
-            max={35}
-            step={0.5}
-            onChange={(v) => setNum("hotAlertTempC", v)}
-          />
-          <NumberField
-            label="Unterschreitung mindestens"
-            hint="Start 1: Sensoralarm im Aufenthalt nach X Min."
-            value={t.minTempDurationMin ?? 30}
-            unit="Min."
-            min={5}
-            max={240}
-            onChange={(v) => setNum("minTempDurationMin", v)}
-          />
-        </Card>
-
-        <Card className="grid gap-3 p-5">
-          <MonoLabel>02 · Vor Check-in & Luftfeuchtigkeit</MonoLabel>
-          <NumberField
-            label="Check-in Vorlaufzeit (Start 2)"
-            hint="Ab X Std. vor Anreise auf Zielwert prüfen"
-            value={t.preCheckInWindowHours ?? 6}
-            unit="Std."
-            min={1}
-            max={24}
-            onChange={(v) => setNum("preCheckInWindowHours", v)}
-          />
-          <NumberField
-            label="Zieltemperatur vor Check-in"
-            hint="Gewünschter Zielwert vor Gästeanreise"
-            value={t.targetTempCheckInC ?? 20}
-            unit="°C"
-            min={16}
-            max={24}
-            step={0.5}
-            onChange={(v) => setNum("targetTempCheckInC", v)}
-          />
-          <NumberField
-            label="Luftfeuchte erhöht ab (Live)"
-            hint="Gelbe Markierung auf Geräten"
-            value={t.humidityWarnPct ?? 60}
-            unit="%"
-            min={40}
-            max={85}
-            onChange={(v) => setNum("humidityWarnPct", v)}
-          />
-          <NumberField
-            label="Schimmelgefahr-Alarm ab (Live)"
-            hint="Roter Alarm auf Übersicht & Geräten"
-            value={t.humidityAlertPct ?? 70}
-            unit="%"
-            min={50}
-            max={95}
-            onChange={(v) => setNum("humidityAlertPct", v)}
-          />
-          <div className="flex items-center justify-between rounded-xl bg-sa-bg/80 px-3.5 py-2.5">
-            <div>
-              <div className="text-[13.5px] font-medium">Gastmeldung startet sofort (Start 3)</div>
-              <div className="text-[11.5px] text-sa-muted">Unabhängig von Sensorwert und Wartezeit</div>
+          <div className="py-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <div className="text-[13.5px] text-sa-ink">Temperatur-Korridor</div>
+                <div className="mt-0.5 text-[12px] text-sa-muted">
+                  Ziehe die Marker für Kälte-Alarm, Komfortzone und Hitze-Warnung
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-sa-muted">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2 rounded-full bg-sa-red" />
+                  Alarm &lt; <strong className="font-mono font-medium text-sa-ink">{fmtTemp(coldAlert)}</strong>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2 rounded-full bg-sa-amber" />
+                  Kalt &lt; <strong className="font-mono font-medium text-sa-ink">{fmtTemp(minStay)}</strong>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2 rounded-full bg-sa-green" />
+                  Ideal
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2 rounded-full bg-sa-red" />
+                  Warm &gt; <strong className="font-mono font-medium text-sa-ink">{fmtTemp(hotAlert)}</strong>
+                </span>
+              </div>
             </div>
-            <Toggle
-              checked={Boolean(o.guestReportImmediate ?? true)}
-              onChange={(v) => setOpt("guestReportImmediate", v)}
-              label="Gastmeldung sofort"
+
+            <ZoneRangeSlider
+              min={10}
+              max={30}
+              step={0.5}
+              minGap={1}
+              ticks={["10 °C", "15 °C", "20 °C", "25 °C", "30 °C"]}
+              zones={[
+                { to: coldAlert, color: "#f4c7c2" },
+                { to: minStay, color: "#f5e3be" },
+                { to: hotAlert, color: "#d9ebd0" },
+                { to: 30, color: "#f4c7c2" },
+              ]}
+              thumbs={[
+                { id: "cold", value: coldAlert, borderColor: "#e2665a", label: fmtTemp(coldAlert), ariaLabel: "Kritischer Kälte-Alarm" },
+                { id: "min", value: minStay, borderColor: "#c8932e", label: fmtTemp(minStay), ariaLabel: "Mindesttemperatur im Aufenthalt" },
+                { id: "hot", value: hotAlert, borderColor: "#e2665a", label: fmtTemp(hotAlert), ariaLabel: "Obergrenze zu warm" },
+              ]}
+              onChange={(idx, val) => {
+                if (idx === 0) setNum("coldAlertTempC", val);
+                else if (idx === 1) setNum("minTempStayC", val);
+                else setNum("hotAlertTempC", val);
+              }}
             />
           </div>
-        </Card>
-      </div>
 
-      <Card className="grid gap-3 p-5">
-        <MonoLabel>03 · Wann wird eskaliert? (5 Stufen aus dem Heating-Workflow)</MonoLabel>
-        <EscalationList steps={escalations} onChange={setEscalations} />
-      </Card>
-    </div>
+          <div className="py-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <div className="text-[13.5px] text-sa-ink">Luftfeuchte-Grenzen</div>
+                <div className="mt-0.5 text-[12px] text-sa-muted">
+                  Vorwarnung (gelb) und Schimmelgefahr-Alarm (rot) auf einem Balken
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-sa-muted">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2 rounded-full bg-sa-amber" />
+                  Erhöht ab <strong className="font-mono font-medium text-sa-ink">{humWarn}%</strong>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="size-2 rounded-full bg-sa-red" />
+                  Alarm ab <strong className="font-mono font-medium text-sa-ink">{humAlert}%</strong>
+                </span>
+              </div>
+            </div>
+
+            <ZoneRangeSlider
+              min={30}
+              max={90}
+              step={1}
+              minGap={2}
+              ticks={["30 %", "45 %", "60 %", "75 %", "90 %"]}
+              zones={[
+                { to: humWarn, color: "#d9ebd0" },
+                { to: humAlert, color: "#f5e3be" },
+                { to: 90, color: "#f4c7c2" },
+              ]}
+              thumbs={[
+                { id: "hwarn", value: humWarn, borderColor: "#c8932e", label: `${humWarn}%`, ariaLabel: "Luftfeuchte erhöht ab" },
+                { id: "halert", value: humAlert, borderColor: "#e2665a", label: `${humAlert}%`, ariaLabel: "Schimmelgefahr-Alarm ab" },
+              ]}
+              onChange={(idx, val) => {
+                if (idx === 0) setNum("humidityWarnPct", val);
+                else setNum("humidityAlertPct", val);
+              }}
+            />
+          </div>
+        </SettingBand>
+
+        <SettingBand
+          title="Gast & Check-in"
+          description="Wohlfühlbereich vor der Anreise und Reaktion auf Gastmeldungen."
+        >
+          <div className="py-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <div className="text-[13.5px] text-sa-ink">Zielbereich vor Check-in</div>
+                <div className="mt-0.5 text-[12px] text-sa-muted">
+                  Gewünschter Temperaturbereich {t.preCheckInWindowHours ?? 6} Std. vor Anreise
+                </div>
+              </div>
+              <span className="font-mono text-[12px] font-medium text-sa-ink">
+                {fmtTemp(checkInMin)} – {fmtTemp(checkInMax)}
+              </span>
+            </div>
+
+            <ZoneRangeSlider
+              min={16}
+              max={25}
+              step={0.5}
+              minGap={1}
+              ticks={["16 °C", "18 °C", "20 °C", "22 °C", "25 °C"]}
+              zones={[
+                { to: checkInMin, color: "#ebebe6" },
+                { to: checkInMax, color: "#d9ebd0" },
+                { to: 25, color: "#ebebe6" },
+              ]}
+              thumbs={[
+                { id: "cmin", value: checkInMin, borderColor: "#14352a", label: fmtTemp(checkInMin), ariaLabel: "Check-in Zieltemperatur Minimum" },
+                { id: "cmax", value: checkInMax, borderColor: "#14352a", label: fmtTemp(checkInMax), ariaLabel: "Check-in Zieltemperatur Maximum" },
+              ]}
+              onChange={(idx, val) => {
+                if (idx === 0) setNum("targetTempCheckInC", val);
+                else setNum("targetTempCheckInMaxC", val);
+              }}
+            />
+          </div>
+
+          <ToggleRow
+            label="Gastmeldung startet sofort"
+            hint="Bei Kälte-Meldung direkt ohne Sensor-Wartezeit starten"
+            checked={Boolean(o.guestReportImmediate ?? true)}
+            onChange={(v) => setOpt("guestReportImmediate", v)}
+          />
+        </SettingBand>
+
+        <SettingBand
+          title="Eskalation"
+          description="Was passiert, wenn eine Störung nicht rechtzeitig gelöst wird."
+        >
+          <EscalationRows steps={escalations} onChange={setEscalations} />
+        </SettingBand>
+
+        <div className="pt-5">
+          <button
+            type="button"
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-[12.5px] text-sa-muted transition-colors hover:text-sa-ink"
+          >
+            <ChevronDown className={cn("size-3.5 transition-transform", showAdvanced && "rotate-180")} />
+            Zeitfenster &amp; Wartezeiten
+          </button>
+
+          {showAdvanced && (
+            <div className="mt-4">
+              <SettingBand
+                title="Erweitert"
+                description="Wartezeit bei Temperaturabfall und Vorlaufzeit vor Check-in."
+              >
+                <NumberRow
+                  label="Dauer der Unterschreitung"
+                  hint="Wartezeit bei zu niedriger Temperatur vor Alarm"
+                  value={t.minTempDurationMin ?? 30}
+                  unit="Min."
+                  min={5}
+                  max={240}
+                  onChange={(v) => setNum("minTempDurationMin", v)}
+                />
+                <NumberRow
+                  label="Check-in Vorlaufzeit"
+                  hint="Wie viele Stunden vor Anreise auf den Zielbereich geprüft wird"
+                  value={t.preCheckInWindowHours ?? 6}
+                  unit="Std."
+                  min={1}
+                  max={24}
+                  onChange={(v) => setNum("preCheckInWindowHours", v)}
+                />
+              </SettingBand>
+            </div>
+          )}
+        </div>
+      </div>
+    </>
   );
 }
 
-function CustomRulesTab() {
+function CustomRulesTab({ tab, onTabChange }: { tab: TabKey; onTabChange: (t: TabKey) => void }) {
   const rules = useQuery(api.workflows.listRules);
   const createRule = useMutation(api.workflows.createRule);
   const toggleRule = useMutation(api.workflows.toggleRule);
@@ -569,35 +811,38 @@ function CustomRulesTab() {
     toast.success("Regel gelöscht");
   };
 
+  const inputCls =
+    "rounded-lg border border-sa-line bg-white px-3 py-1.5 text-[13px] text-sa-ink outline-none transition-colors focus:border-sa-brand";
+
   return (
-    <div className="grid gap-5">
-      <Card className="p-5">
-        <MonoLabel className="mb-3 block">Neue Wenn-Dann-Regel anlegen</MonoLabel>
-        <form onSubmit={submit} className="grid gap-3">
-          <div className="grid gap-3 md:grid-cols-2">
+    <>
+      <WorkflowsHeader tab={tab} onTabChange={onTabChange} />
+      <div>
+        <SettingBand
+          title="Neue Regel"
+        description="Eigene Wenn-Dann-Regel für Reminder, Tickets oder Priorität anlegen."
+      >
+        <form onSubmit={submit} className="grid gap-3.5 py-4">
+          <div className="grid gap-2.5 sm:grid-cols-[1fr_180px]">
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Name, z. B. Reminder wenn Sensor > 30 Min. aus"
-              className="rounded-xl border border-sa-line bg-sa-bg px-3.5 py-2 text-[13.5px] outline-none focus:border-sa-brand"
+              placeholder="Name, z. B. Wien Sensor > 30 Min. aus"
+              className={inputCls}
             />
-            <select
-              value={scope}
-              onChange={(e) => setScope(e.target.value)}
-              className="rounded-xl border border-sa-line bg-sa-bg px-3.5 py-2 text-[13.5px] outline-none focus:border-sa-brand"
-            >
-              <option value="all">Geltungsbereich: Alle Apartments</option>
+            <select value={scope} onChange={(e) => setScope(e.target.value)} className={inputCls}>
+              <option value="all">Alle Apartments</option>
               <option value="Berlin">Nur Berlin</option>
               <option value="Wien">Nur Wien</option>
             </select>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 text-[13px]">
-            <span className="font-medium text-sa-muted">WENN</span>
+          <div className="flex flex-wrap items-center gap-2 text-[13px]">
+            <span className="text-[12px] font-medium text-sa-muted">Wenn</span>
             <select
               value={metric}
               onChange={(e) => setMetric(e.target.value as keyof typeof METRIC_LABELS)}
-              className="rounded-xl border border-sa-line bg-sa-bg px-3 py-1.5 text-[13px] outline-none focus:border-sa-brand"
+              className={inputCls}
             >
               {Object.entries(METRIC_LABELS).map(([k, v]) => (
                 <option key={k} value={k}>
@@ -609,29 +854,31 @@ function CustomRulesTab() {
               type="number"
               value={threshold}
               onChange={(e) => setThreshold(Number(e.target.value))}
-              className="w-20 rounded-xl border border-sa-line bg-sa-bg px-2.5 py-1.5 text-right font-mono text-[13px] outline-none focus:border-sa-brand"
+              className={cn(inputCls, "w-20 text-right font-mono tabular-nums")}
             />
-            <span className="text-sa-muted">{METRIC_LABELS[metric].unit}</span>
+            <span className="text-[12px] text-sa-muted">{METRIC_LABELS[metric].unit}</span>
 
             {!metric.endsWith("_minutes") && (
               <>
-                <span className="text-sa-muted">für</span>
+                <span className="text-[12px] text-sa-muted">für</span>
                 <input
                   type="number"
                   min={0}
                   value={durationMinutes}
                   onChange={(e) => setDurationMinutes(Number(e.target.value))}
-                  className="w-16 rounded-xl border border-sa-line bg-sa-bg px-2 py-1.5 text-right font-mono text-[13px] outline-none focus:border-sa-brand"
+                  className={cn(inputCls, "w-16 text-right font-mono tabular-nums")}
                 />
-                <span className="text-sa-muted">Min.</span>
+                <span className="text-[12px] text-sa-muted">Min.</span>
               </>
             )}
+          </div>
 
-            <span className="font-medium text-sa-muted">DANN</span>
+          <div className="flex flex-wrap items-center gap-2 text-[13px]">
+            <span className="text-[12px] font-medium text-sa-muted">Dann</span>
             <select
               value={action}
               onChange={(e) => setAction(e.target.value as keyof typeof ACTION_LABELS)}
-              className="rounded-xl border border-sa-line bg-sa-bg px-3 py-1.5 text-[13px] outline-none focus:border-sa-brand"
+              className={inputCls}
             >
               {Object.entries(ACTION_LABELS).map(([k, v]) => (
                 <option key={k} value={k}>
@@ -639,12 +886,8 @@ function CustomRulesTab() {
                 </option>
               ))}
             </select>
-            <span className="text-sa-muted">an</span>
-            <select
-              value={targetTeam}
-              onChange={(e) => setTargetTeam(e.target.value)}
-              className="rounded-xl border border-sa-line bg-sa-bg px-3 py-1.5 text-[13px] outline-none focus:border-sa-brand"
-            >
+            <span className="text-[12px] text-sa-muted">an</span>
+            <select value={targetTeam} onChange={(e) => setTargetTeam(e.target.value)} className={inputCls}>
               {TARGET_TEAMS.map((team) => (
                 <option key={team} value={team}>
                   {team}
@@ -652,40 +895,54 @@ function CustomRulesTab() {
               ))}
             </select>
 
-            <Button type="submit" disabled={busy || !name.trim()} className="ml-auto">
-              <Plus className="size-3.5" /> Regel hinzufügen
+            <Button type="submit" disabled={busy || !name.trim()} className="ml-auto px-4 py-1.5 text-[12.5px]">
+              <Plus className="size-3.5" /> Hinzufügen
             </Button>
           </div>
         </form>
-      </Card>
+      </SettingBand>
 
-      {rules === undefined ? (
-        <LiveLoader />
-      ) : rules.length === 0 ? (
-        <Card className="p-6 text-center text-[13.5px] text-sa-muted">
-          Noch keine eigenen Reminder-Regeln angelegt. Lege oben z. B. eine Regel an, wenn ein Gerät länger als 30 Min. aus ist.
-        </Card>
-      ) : (
-        <div className="grid gap-2.5">
-          {rules.map((r) => (
-            <Card
+      <SettingBand
+        title="Aktive Regeln"
+        description={
+          rules === undefined
+            ? "Lade Regeln …"
+            : rules.length === 0
+              ? "Noch keine eigenen Regeln angelegt."
+              : `${rules.filter((r) => r.active).length} von ${rules.length} aktiv.`
+        }
+      >
+        {rules === undefined ? (
+          <div className="py-4">
+            <LiveLoader />
+          </div>
+        ) : rules.length === 0 ? (
+          <div className="py-6 text-[13px] text-sa-muted">
+            Lege oben eine Regel an, z. B. einen Reminder wenn ein Gerät länger als 30 Min. aus ist.
+          </div>
+        ) : (
+          rules.map((r) => (
+            <div
               key={r._id}
-              className={cn("flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 transition-opacity", !r.active && "opacity-60")}
+              className={cn(
+                "flex flex-wrap items-center justify-between gap-3 py-3.5 transition-opacity",
+                !r.active && "opacity-45",
+              )}
             >
-              <div className="min-w-[240px]">
+              <div className="min-w-[200px] flex-1">
                 <div className="flex items-center gap-2">
-                  <span className="text-[14px] font-semibold">{r.name}</span>
-                  <span className="rounded-full bg-sa-chip px-2 py-0.5 text-[11px] text-sa-muted">
-                    {r.scope === "all" ? "Alle Apartments" : r.scope}
+                  <span className="text-[13.5px] font-medium text-sa-ink">{r.name}</span>
+                  <span className="text-[11.5px] text-sa-muted">
+                    · {r.scope === "all" ? "Alle Apartments" : r.scope}
                   </span>
                 </div>
-                <p className="mt-0.5 text-[12.5px] text-sa-muted">
-                  Wenn <span className="font-medium text-sa-ink">{METRIC_LABELS[r.metric].label} {r.threshold} {METRIC_LABELS[r.metric].unit}</span>
-                  {!r.metric.endsWith("_minutes") && r.durationMinutes > 0 ? ` (für ${r.durationMinutes} Min.)` : ""} →{" "}
-                  <span className="font-medium text-sa-brand">{ACTION_LABELS[r.action]}</span> an {r.targetTeam}
+                <p className="mt-0.5 text-[12px] text-sa-muted">
+                  Wenn {METRIC_LABELS[r.metric].label} {r.threshold} {METRIC_LABELS[r.metric].unit}
+                  {!r.metric.endsWith("_minutes") && r.durationMinutes > 0 ? ` (${r.durationMinutes} Min.)` : ""} →{" "}
+                  <span className="text-sa-ink">{ACTION_LABELS[r.action]}</span> an {r.targetTeam}
                 </p>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2.5">
                 <Toggle
                   checked={r.active}
                   onChange={(active) => void toggleRule({ ruleId: r._id, active })}
@@ -695,79 +952,40 @@ function CustomRulesTab() {
                   type="button"
                   onClick={() => void handleRemove(r._id)}
                   title="Regel löschen"
-                  className="grid size-7 place-items-center rounded-full text-sa-muted hover:bg-sa-chip hover:text-sa-red"
+                  className="grid size-7 place-items-center rounded-full text-sa-muted transition-colors hover:bg-sa-red-soft hover:text-sa-red"
                 >
                   <Trash2 className="size-3.5" />
                 </button>
               </div>
-            </Card>
-          ))}
-        </div>
-      )}
-    </div>
+            </div>
+          ))
+        )}
+      </SettingBand>
+      </div>
+    </>
   );
 }
 
 function WorkflowsPage() {
   const configs = useQuery(api.workflows.getConfigs);
-  const apartments = useApartments();
-  const thresholds = useWorkflowThresholds();
   const [tab, setTab] = useState<TabKey>("wlan");
 
-  const flaggedApartments = apartments.filter(
-    (a) =>
-      a.condition.tone === "bad" ||
-      a.condition.tone === "warn" ||
-      a.healthRows.some((r) => healthNeedsAttention(r.health, thresholds)),
-  ).length;
-
   return (
-    <>
-      <PageHeader
-        live
-        title="Workflows & Richtwerte"
-        subtitle="Trigger, gute Richtwerte und Eskalationsstufen für WLAN, Heizung und eigene Reminder festlegen."
-        controls={
-          <div className="rounded-full bg-sa-chip px-3 py-1 text-[12px] text-sa-ink">
-            Live-Auswirkung:{" "}
-            <strong className="font-semibold">
-              {flaggedApartments} / {apartments.length}
-            </strong>{" "}
-            Apartments auffällig
-          </div>
-        }
-      />
-
-      <div className="mb-5 flex flex-wrap gap-1.5">
-        {[
-          { key: "wlan" as const, label: "WLAN-Störung", icon: Wifi },
-          { key: "heating" as const, label: "Heizung & Richtwerte", icon: Flame },
-          { key: "rules" as const, label: "Eigene Regeln & Reminder", icon: Bell },
-        ].map(({ key, label, icon: Icon }) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setTab(key)}
-            className={cn(
-              "inline-flex items-center gap-2 rounded-full px-4 py-2 text-[13px] font-medium transition-colors",
-              tab === key ? "bg-sa-brand text-white" : "bg-white text-sa-muted hover:text-sa-ink",
-            )}
-          >
-            <Icon className="size-3.5" />
-            {label}
-          </button>
-        ))}
-      </div>
-
+    <div className="mx-auto max-w-[980px]">
       {configs === undefined ? (
-        <LiveLoader />
+        <>
+          <WorkflowsHeader tab={tab} onTabChange={setTab} />
+          <div className="py-10">
+            <LiveLoader />
+          </div>
+        </>
       ) : tab === "wlan" ? (
-        <WlanWorkflowEditor initial={configs.wlan} />
+        <WlanWorkflowEditor initial={configs.wlan} tab={tab} onTabChange={setTab} />
       ) : tab === "heating" ? (
-        <HeatingWorkflowEditor initial={configs.heating} />
+        <HeatingWorkflowEditor initial={configs.heating} tab={tab} onTabChange={setTab} />
       ) : (
-        <CustomRulesTab />
+        <CustomRulesTab tab={tab} onTabChange={setTab} />
       )}
-    </>
+    </div>
   );
 }

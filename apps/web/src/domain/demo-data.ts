@@ -2,17 +2,18 @@
  * Demo-Daten. Apartments und Teams stammen aus dem arbio-Datenpaket,
  * die WLAN-Messhistorie ist erfunden (im Datenpaket gibt es noch keine).
  */
-import { DAY, HOUR, MINUTE } from "@/domain/format";
+import { DAY, HOUR, MINUTE, formatTime } from "@/domain/format";
 import type { Apartment, Employee, Guest, GuestMessage, Measurement, Ticket } from "@/domain/types";
 import { MEASUREMENT_INTERVAL } from "@/features/wlan/wlan";
 
-/** Sa., 28.11.2026, 14:20 – passend zu den Situationen im Datenpaket. */
-export const DEMO_NOW = new Date(2026, 10, 28, 14, 20, 0).getTime();
-/** Messungen werden bis hierhin erzeugt, damit die Demo-Uhr vorlaufen kann. */
-export const DEMO_HORIZON = DEMO_NOW + 3 * HOUR;
+/** Referenzzeitpunkt der hinterlegten Szenarien – wird beim Laden auf die echte Uhrzeit verschoben. */
+const SNAPSHOT_REF = new Date(2026, 10, 28, 14, 20, 0).getTime();
+export const DEMO_NOW = Date.now();
+/** Messungen werden 24 Std. voraus erzeugt, damit die Live-Uhr ohne Lücken weiterlaufen kann. */
+export const DEMO_HORIZON = DEMO_NOW + 24 * HOUR;
 
 const at = (hh: number, mm: number, dayOffset = 0) =>
-  new Date(2026, 10, 28 + dayOffset, hh, mm, 0).getTime();
+  DEMO_NOW + (new Date(2026, 10, 28 + dayOffset, hh, mm, 0).getTime() - SNAPSHOT_REF);
 
 export const APARTMENTS: Apartment[] = [
   { id: "unt-a80ad179fd0b", ref: "LST-7304", name: "Lindenhof Loft 31", building: "Lindenhof", city: "Berlin", occupancy: "belegt", monitoringActive: true, deviceId: "esp-l31", temperatureC: 21.4, guestWorksFromFlat: true },
@@ -153,11 +154,11 @@ export const INITIAL_TICKETS: Ticket[] = [
     nextAction: "PM Berlin bestätigt Übernahme und beauftragt Technik",
     triggeringMeasurementIds: failedIdsBetween("unt-a80ad179fd0b", at(13, 17), at(13, 30), 3),
     events: [
-      { at: at(13, 26), type: "erstellt", text: "Drei fehlgeschlagene Tests (13:17, 13:20, 13:23) → Vorfall erzeugt", team: "guest_comm_de_at" },
+      { at: at(13, 26), type: "erstellt", text: `Drei fehlgeschlagene Tests (${formatTime(at(13, 17))}, ${formatTime(at(13, 20))}, ${formatTime(at(13, 23))}) → Vorfall erzeugt`, team: "guest_comm_de_at" },
       { at: at(13, 28), type: "prioritaet", text: "Priorität Hoch bestätigt: Gast arbeitet vor Ort, Aufenthalt 5 Nächte", team: "guest_comm_de_at" },
       { at: at(13, 40), type: "signal", text: "WLAN-Daten erneut gesendet, Router-Neustart durch Gast ohne Erfolg", team: "guest_comm_de_at" },
       { at: at(13, 45), type: "uebergabe_angefragt", text: "Übergabe an PM Berlin angefragt, Guest Communication bleibt bis zur Annahme zuständig", team: "guest_comm_de_at" },
-      { at: at(13, 51), type: "signal", text: "Einzelne gute Messung um 13:48, Störung nicht beendet" },
+      { at: at(13, 51), type: "signal", text: `Einzelne gute Messung um ${formatTime(at(13, 48))}, Störung nicht beendet` },
       { at: at(14, 8), type: "signal", text: "Erneut fehlgeschlagene Tests, Vorfall aktualisiert (Frist unverändert)" },
     ],
   },
@@ -170,7 +171,7 @@ export const INITIAL_TICKETS: Ticket[] = [
     priorityConfirmed: false,
     responsibleTeam: "property_management_de",
     assignee: "Sophie Wendt",
-    escalationReason: "Seit 13:38 kein Heartbeat. Internetzustand unbekannt, kein Ausfall belegt",
+    escalationReason: `Seit ${formatTime(at(13, 38))} kein Heartbeat. Internetzustand unbekannt, kein Ausfall belegt`,
     dueAt: at(10, 0, 2),
     firedRuleIds: [],
     guestContactTeam: "guest_comm_de_at",

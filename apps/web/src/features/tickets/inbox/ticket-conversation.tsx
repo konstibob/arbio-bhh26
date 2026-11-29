@@ -1,3 +1,4 @@
+import { api } from "@my-better-t-app/backend/convex/_generated/api";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,6 +10,7 @@ import {
 } from "@my-better-t-app/ui/components/dropdown-menu";
 import { cn } from "@my-better-t-app/ui/lib/utils";
 import { Link } from "@tanstack/react-router";
+import { useAction } from "convex/react";
 import {
   Activity,
   ArrowRight,
@@ -19,9 +21,12 @@ import {
   Clock,
   Flag,
   Inbox,
+  Loader2,
   Lock,
   MessageCircle,
+  Mic,
   MoreHorizontal,
+  Square,
   User,
   Users,
   Wifi,
@@ -30,6 +35,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 
 import { CURRENT_USER, EMPLOYEES, TICKET_GUESTS } from "@/domain/demo-data";
 import { PRIORITY_LABEL, TEAM_LABEL, formatDuration, formatRelativeDay, formatTime } from "@/domain/format";
@@ -46,6 +52,7 @@ import {
 import { Avatar } from "@/ui/primitives";
 
 import { PriorityDot, eventSentence, feedFor, type FeedItem } from "./shared";
+import { MAX_RECORDING_MS, appendTranscript, blobToWav24k, pickSupportedMimeType } from "./voice-recorder";
 
 const ME = CURRENT_USER.name;
 
@@ -598,15 +605,155 @@ function Note({ event }: { event: TicketEvent }) {
 // ─── Antwortfeld ────────────────────────────────────────────────────────
 
 function Composer({ ticket, guest }: { ticket: Ticket; guest?: Guest }) {
-  const { dispatch } = useSensarbio();
+  const { dispatch, speechLanguage } = useSensarbio();
+  const transcribe = useAction(api.speech.transcribe);
   const [mode, setMode] = useState<"reply" | "note">(guest ? "reply" : "note");
   const [text, setText] = useState("");
+  const [voiceState, setVoiceState] = useState<"idle" | "recording" | "transcribing">("idle");
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const cancelledRef = useRef(false);
+  const autoStopRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const note = mode === "note";
 
+  const cleanupRecording = (cancel: boolean) => {
+    if (autoStopRef.current) {
+      clearTimeout(autoStopRef.current);
+      autoStopRef.current = null;
+    }
+    if (cancel) {
+      cancelledRef.current = true;
+    }
+    const rec = recorderRef.current;
+    if (rec && rec.state !== "inactive") {
+      try {
+        rec.stop();
+      } catch {
+        // ignore if already stopped
+      }
+    }
+    recorderRef.current = null;
+    if (streamRef.current) {
+      for (const track of streamRef.current.getTracks()) track.stop();
+      streamRef.current = null;
+    }
+  };
+
   useEffect(() => {
+    cleanupRecording(true);
+    setVoiceState("idle");
+    setElapsedSec(0);
     setMode(guest ? "reply" : "note");
     setText("");
   }, [ticket.id, guest]);
+
+  useEffect(() => () => cleanupRecording(true), []);
+
+  useEffect(() => {
+    if (voiceState !== "recording") {
+      setElapsedSec(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
+    }, 250);
+    return () => clearInterval(timer);
+  }, [voiceState]);
+
+  const startRecording = async () => {
+    if (voiceState !== "idle") return;
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      toast.error("Mikrofon-Aufnahme wird in diesem Browser nicht unterstützt.");
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = pickSupportedMimeType();
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+
+      cancelledRef.current = false;
+      chunksRef.current = [];
+      streamRef.current = stream;
+      recorderRef.current = recorder;
+
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunksRef.current.push(event.data);
+      };
+
+      recorder.onstop = async () => {
+        if (autoStopRef.current) {
+          clearTimeout(autoStopRef.current);
+          autoStopRef.current = null;
+        }
+        if (streamRef.current) {
+          for (const track of streamRef.current.getTracks()) track.stop();
+          streamRef.current = null;
+        }
+        recorderRef.current = null;
+
+        if (cancelledRef.current) {
+          chunksRef.current = [];
+          return;
+        }
+
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || "audio/webm" });
+        chunksRef.current = [];
+
+        if (blob.size === 0) {
+          setVoiceState("idle");
+          toast.error("Keine Audiodaten aufgenommen.");
+          return;
+        }
+
+        setVoiceState("transcribing");
+        try {
+          const wav = await blobToWav24k(blob);
+          const result = await transcribe({
+            audio: wav,
+            contentType: "audio/wav",
+            language: speechLanguage,
+          });
+          if (!result.ok) {
+            toast.error(result.error);
+          } else {
+            setText((prev) => appendTranscript(prev, result.text));
+            requestAnimationFrame(() => textareaRef.current?.focus());
+          }
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : "Spracherkennung fehlgeschlagen.");
+        } finally {
+          setVoiceState("idle");
+        }
+      };
+
+      recorder.start();
+      setVoiceState("recording");
+      autoStopRef.current = setTimeout(() => {
+        if (recorderRef.current && recorderRef.current.state === "recording") {
+          recorderRef.current.stop();
+        }
+      }, MAX_RECORDING_MS);
+    } catch (err) {
+      cleanupRecording(true);
+      setVoiceState("idle");
+      const msg =
+        err instanceof DOMException && err.name === "NotAllowedError"
+          ? "Mikrofon-Zugriff wurde verweigert."
+          : "Mikrofon konnte nicht gestartet werden.";
+      toast.error(msg);
+    }
+  };
+
+  const stopRecording = () => {
+    if (recorderRef.current && recorderRef.current.state === "recording") {
+      recorderRef.current.stop();
+    }
+  };
 
   const send = () => {
     const body = text.trim();
@@ -614,6 +761,8 @@ function Composer({ ticket, guest }: { ticket: Ticket; guest?: Guest }) {
     dispatch({ type: note ? "note" : "reply", ticketId: ticket.id, body });
     setText("");
   };
+
+  const recordingClock = `0:${String(elapsedSec).padStart(2, "0")}`;
 
   return (
     <div
@@ -630,6 +779,7 @@ function Composer({ ticket, guest }: { ticket: Ticket; guest?: Guest }) {
         </span>
       </div>
       <textarea
+        ref={textareaRef}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -638,12 +788,41 @@ function Composer({ ticket, guest }: { ticket: Ticket; guest?: Guest }) {
         placeholder={note ? "Notiz für das Team …" : "Antwort schreiben …"}
         className="block h-14 w-full resize-none bg-transparent px-3.5 py-2 text-[13.5px] outline-none placeholder:text-sa-muted"
       />
-      <div className="flex items-center justify-end px-2.5 pb-2.5">
-        <span className="mr-3 text-[11px] text-sa-muted/70">⌘ ↵</span>
+      <div className="flex items-center gap-2 px-2.5 pb-2.5">
+        {voiceState === "recording" ? (
+          <button
+            type="button"
+            onClick={stopRecording}
+            title="Aufnahme beenden und mit Gradium transkribieren"
+            className="inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-lg bg-sa-red-soft px-2.5 text-[12.5px] font-medium text-[#a63c31] transition-colors hover:bg-sa-red-soft/80"
+          >
+            <span className="size-2 animate-pulse rounded-full bg-[#d14334]" />
+            <span className="tabular-nums">{recordingClock}</span>
+            <Square className="size-3 fill-current" />
+            Stopp
+          </button>
+        ) : voiceState === "transcribing" ? (
+          <span className="inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-sa-line bg-sa-bg px-2.5 text-[12.5px] text-sa-muted">
+            <Loader2 className="size-3.5 animate-spin" />
+            Transkribiere …
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={startRecording}
+            title="Per Sprache diktieren (Gradium Speech-to-Text)"
+            aria-label="Per Sprache diktieren"
+            className="inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border border-sa-line bg-white px-2.5 text-[12.5px] text-sa-muted transition-colors hover:border-[#cfd6cb] hover:bg-sa-bg hover:text-sa-ink"
+          >
+            <Mic className="size-3.5" />
+            Diktieren
+          </button>
+        )}
+        <span className="ml-auto mr-1 text-[11px] text-sa-muted/70">⌘ ↵</span>
         <button
           type="button"
           onClick={send}
-          disabled={!text.trim()}
+          disabled={!text.trim() || voiceState !== "idle"}
           className="inline-flex h-[30px] items-center gap-1.5 rounded-lg bg-sa-brand px-3 text-[13px] font-medium text-white hover:bg-sa-brand/90 disabled:cursor-default disabled:opacity-35"
         >
           {note ? "Notiz speichern" : "Senden"} <ArrowRight className="size-3.5 text-sa-accent" />

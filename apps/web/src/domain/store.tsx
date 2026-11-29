@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useReducer, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useReducer, useState, type ReactNode } from "react";
 
 import { describeCondition, dayStrip, type Condition, type Tone } from "@/features/apartments/condition";
 import {
@@ -29,6 +29,15 @@ import { sensorHealth, type SensorHealth } from "@/features/devices/sensor-healt
 import { useWorkflowThresholds } from "@/features/workflows/thresholds";
 import { receivedBy } from "@/features/wlan/wlan";
 
+export type SpeechLanguage = "de" | "en";
+
+const SPEECH_LANG_KEY = "sensarbio:speech-lang";
+
+function readInitialSpeechLanguage(): SpeechLanguage {
+  if (typeof window === "undefined") return "de";
+  return window.localStorage.getItem(SPEECH_LANG_KEY) === "en" ? "en" : "de";
+}
+
 interface State {
   now: number;
   tickets: Ticket[];
@@ -36,6 +45,7 @@ interface State {
 }
 
 type Action =
+  | { type: "tick"; now: number }
   | { type: "advance"; ms: number }
   | { type: "reset" }
   | { type: "accept"; ticketId: number }
@@ -68,12 +78,16 @@ function reducer(state: State, action: Action): State {
     }),
   });
   switch (action.type) {
+    case "tick": {
+      const now = Math.min(DEMO_HORIZON, action.now);
+      return { ...state, now, tickets: state.tickets.map((t) => applyClock(t, now)) };
+    }
     case "advance": {
       const now = Math.min(DEMO_HORIZON, state.now + action.ms);
       return { ...state, now, tickets: state.tickets.map((t) => applyClock(t, now)) };
     }
     case "reset":
-      return initialState;
+      return { ...initialState, now: Date.now() };
     case "accept":
       return update(action.ticketId, (t) => acceptHandover(t, state.now, ME));
     case "technician":
@@ -102,11 +116,34 @@ function reducer(state: State, action: Action): State {
   }
 }
 
-const Ctx = createContext<{ state: State; dispatch: (a: Action) => void } | null>(null);
+const Ctx = createContext<{
+  state: State;
+  dispatch: (a: Action) => void;
+  speechLanguage: SpeechLanguage;
+  setSpeechLanguage: (lang: SpeechLanguage) => void;
+} | null>(null);
 
 export function SensarbioProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
-  return <Ctx.Provider value={{ state, dispatch }}>{children}</Ctx.Provider>;
+  const [speechLanguage, setSpeechLanguageState] = useState<SpeechLanguage>(readInitialSpeechLanguage);
+
+  useEffect(() => {
+    const id = setInterval(() => dispatch({ type: "tick", now: Date.now() }), 10_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const setSpeechLanguage = (lang: SpeechLanguage) => {
+    setSpeechLanguageState(lang);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(SPEECH_LANG_KEY, lang);
+    }
+  };
+
+  return (
+    <Ctx.Provider value={{ state, dispatch, speechLanguage, setSpeechLanguage }}>
+      {children}
+    </Ctx.Provider>
+  );
 }
 
 export function useSensarbio() {

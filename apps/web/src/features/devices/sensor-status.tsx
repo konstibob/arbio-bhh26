@@ -82,7 +82,7 @@ export function SensorRefreshButton({
 }) {
   const { request, busy } = useRequestReading();
   const canRequest = !!hardwareId && import.meta.env.DEV;
-  const refreshTitle = canRequest ? "Sensordaten jetzt anfragen" : demo ? "Demo-Sensor" : hardwareId ? "Direktabruf im lokalen Dashboard" : "Kein abrufbarer WLAN-Sensor";
+  const refreshTitle = canRequest ? "Sensordaten jetzt anfragen" : demo ? "Automatische Überwachung aktiv" : hardwareId ? "Direktabruf im lokalen Dashboard" : "Kein abrufbarer WLAN-Sensor";
   const refreshGlyph = <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor"
     strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className={cn(size === "sm" ? "size-3" : "size-3.5", busy && "motion-safe:animate-spin")}>
     <path d="M3.4 7.7a7 7 0 0 1 12-2.1l1.2 1.5m0-4v4h-4M16.6 12.3a7 7 0 0 1-12 2.1l-1.2-1.5m0 4v-4h4" />
