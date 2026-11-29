@@ -19,6 +19,7 @@ export const list = query({
         building: u.propertyName,
         city: u.city,
         address: u.address,
+        internetProvider: u.internetProvider,
         createdInApp: u.createdInApp ?? false,
       }))
       .sort((a, b) => a.city.localeCompare(b.city) || a.building.localeCompare(b.building) || a.name.localeCompare(b.name));

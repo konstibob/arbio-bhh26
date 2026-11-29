@@ -90,10 +90,11 @@ function ApartmentDetailPage() {
         </Link>
       </div>
 
-      <div className="mt-8 grid items-start gap-4 2xl:grid-cols-[minmax(0,1.4fr)_minmax(480px,1fr)]">
+      <div className="mt-8 space-y-5">
         <WlanPanel
           apartment={apartment}
           address={units?.find((u) => u.externalId === apartment.id)?.address}
+          internetProvider={units?.find((u) => u.externalId === apartment.id)?.internetProvider}
           measurements={measurements}
           now={now}
           range={search.range ?? "24h"}

@@ -135,6 +135,7 @@ export default defineSchema({
     city: v.string(),
     country: v.string(),
     maxOccupancy: v.number(),
+    internetProvider: v.optional(v.string()),
     wifi: v.optional(
       v.object({
         ssid: v.string(),
