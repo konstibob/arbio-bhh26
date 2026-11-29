@@ -4,11 +4,14 @@ import { varlockVitePlugin } from "@varlock/vite-integration";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { discoverNearby } from "../../scripts/lan-discovery";
+import { readWorktreePorts } from "../../scripts/sync-env.mjs";
+
+const worktreePorts = readWorktreePorts();
 
 export default defineConfig({
   server: {
     // Matches ports.web in scripts/sync-env.mjs, so parallel worktrees don't collide.
-    port: process.env.CONDUCTOR_PORT ? Number(process.env.CONDUCTOR_PORT) + 2 : 3001,
+    port: worktreePorts.web,
   },
   resolve: {
     tsconfigPaths: true,
