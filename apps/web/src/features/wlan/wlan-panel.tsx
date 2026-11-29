@@ -5,17 +5,14 @@ import type { Apartment, Measurement } from "@/domain/types";
 import { Button, Card, Segmented } from "@/ui/primitives";
 
 import { MeasurementsTable } from "./measurements-table";
-import { useProviderAgent } from "./provider-agent";
 import { RANGES, bucketize, countOutages, measurementsToCsv, type RangeKey } from "./wlan";
 import { WlanChart } from "./wlan-chart";
 
 export type WlanView = "verlauf" | "messwerte";
 
-/** WLAN-Verlauf eines Apartments: Diagramm oder Rohmessungen, Zeitraum, Provider-Check, CSV-Export. */
+/** WLAN-Verlauf eines Apartments: Diagramm oder Rohmessungen, Zeitraum, CSV-Export. */
 export function WlanPanel({
   apartment,
-  address,
-  internetProvider,
   measurements,
   now,
   range,
@@ -24,9 +21,6 @@ export function WlanPanel({
   onChange,
 }: {
   apartment: Apartment;
-  address?: string;
-  internetProvider?: string;
-  /** Bis `now` empfangene Messungen: Demo-Daten oder die eines echten Geräts. */
   measurements: Measurement[];
   now: number;
   range: RangeKey;
@@ -36,7 +30,6 @@ export function WlanPanel({
 }) {
   const inRange = useMemo(() => measurements.filter((m) => m.measuredAt > now - RANGES[range].span), [measurements, range, now]);
   const outages = useMemo(() => countOutages(bucketize(measurements, now, range)), [measurements, range, now]);
-  const providerAgent = useProviderAgent({ apartment, address, internetProvider });
 
   const downloadCsv = () => {
     const blob = new Blob([measurementsToCsv(inRange)], { type: "text/csv" });
@@ -58,7 +51,6 @@ export function WlanPanel({
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          {providerAgent.control}
           <Segmented
             value={view}
             options={[
@@ -77,8 +69,6 @@ export function WlanPanel({
           </Button>
         </div>
       </div>
-
-      {providerAgent.details}
 
       <div className="mt-6">
         {view === "verlauf" ? (

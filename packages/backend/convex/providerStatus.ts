@@ -2,7 +2,7 @@ import { v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { action, internalMutation, query } from "./_generated/server";
+import { action, internalMutation, mutation, query } from "./_generated/server";
 import {
   buildDraftMessages,
   buildSearchQuery,
@@ -98,7 +98,7 @@ export const finishCheck = internalMutation({
   },
   handler: async (ctx, args) => {
     const doc = await ctx.db.get(args.checkId);
-    if (!doc) return;
+    if (!doc || doc.status !== "running") return;
     const now = Date.now();
     await ctx.db.patch(args.checkId, {
       status: "done",
@@ -108,6 +108,21 @@ export const finishCheck = internalMutation({
       draftMessageEn: args.draftMessageEn,
       sources: args.sources,
       steps: [...doc.steps, { at: now, label: args.finalStepLabel }],
+      finishedAt: now,
+    });
+  },
+});
+
+export const cancelCheck = mutation({
+  args: { checkId: v.id("providerChecks") },
+  handler: async (ctx, { checkId }) => {
+    const doc = await ctx.db.get(checkId);
+    if (!doc || doc.status !== "running") return;
+    const now = Date.now();
+    await ctx.db.patch(checkId, {
+      status: "error",
+      error: "Abgebrochen",
+      steps: [...doc.steps, { at: now, label: "Abgebrochen" }],
       finishedAt: now,
     });
   },
@@ -178,6 +193,7 @@ export const check = action({
 
       const res = await fetch("https://api.tavily.com/search", {
         method: "POST",
+        signal: AbortSignal.timeout(20_000),
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${apiKey}`,
@@ -186,7 +202,7 @@ export const check = action({
           query,
           search_depth: "advanced",
           include_answer: "advanced",
-          time_range: "week",
+          time_range: "day",
           max_results: 5,
         }),
       });

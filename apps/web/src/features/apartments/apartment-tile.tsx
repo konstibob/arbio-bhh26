@@ -7,7 +7,15 @@ import { ticketSummary } from "@/features/apartments/condition";
 import { SensorIndicator, SensorRefreshButton, SensorStatus } from "@/features/devices/sensor-status";
 import { DayStrip } from "@/ui/primitives";
 
-export function ApartmentHealth({ apartment, inlineHeader = false }: { apartment: ApartmentView; inlineHeader?: boolean }) {
+export function ApartmentHealth({
+  apartment,
+  inlineHeader = false,
+  hideRefresh = false,
+}: {
+  apartment: ApartmentView;
+  inlineHeader?: boolean;
+  hideRefresh?: boolean;
+}) {
   if (!apartment.healthRows.length) return <span className="text-[13px] text-sa-muted">
     {apartment.live ? "Sensordaten werden geladen …" : "Kein Sensor zugeordnet"}
   </span>;
@@ -20,7 +28,7 @@ export function ApartmentHealth({ apartment, inlineHeader = false }: { apartment
         hardwareId={row.hardwareId}
         demo={row.demo}
         showIndicator={!singleInHeader}
-        showRefresh={!singleInHeader}
+        showRefresh={!singleInHeader && !hideRefresh}
       />
     </div>)}
   </div>;
@@ -29,7 +37,7 @@ export function ApartmentHealth({ apartment, inlineHeader = false }: { apartment
 export function ApartmentTile({ apartment: a, from, filters }: {
   apartment: ApartmentView; from: ListOrigin; filters: ListFilters;
 }) {
-  const badge = a.live ? "Live" : !a.createdInApp ? "Demo" : null;
+  const badge = a.live ? "Live" : null;
   const single = a.healthRows.length === 1 ? a.healthRows[0] : undefined;
   return <article className="relative flex min-w-0 flex-col gap-3.5 rounded-2xl bg-sa-card p-4 transition-shadow hover:shadow-[0_8px_30px_-12px_rgba(0,0,0,0.12)]">
     <div className="flex items-center justify-between gap-2">

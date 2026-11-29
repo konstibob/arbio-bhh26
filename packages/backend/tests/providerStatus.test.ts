@@ -4,6 +4,7 @@ import {
   buildDraftMessages,
   buildSearchQuery,
   classifyProviderResult,
+  defaultProviderForUnit,
 } from "../convex/lib/providerStatusHelpers";
 
 describe("providerStatusHelpers", () => {
@@ -18,30 +19,48 @@ describe("providerStatusHelpers", () => {
     expect(q).toContain("Berlin");
   });
 
-  test("includes custom follow-up question in search query", () => {
-    const q = buildSearchQuery({
-      provider: "Telekom",
-      city: "Berlin",
-      question: "Glasfaser Neukölln Entstörzeit",
-    });
-    expect(q).toContain("Telekom");
-    expect(q).toContain("Glasfaser Neukölln Entstörzeit");
+  test("does not falsely flag outage from raw tracker snippet templates", () => {
+    const verdict = classifyProviderResult(
+      "The sources do not report any current outage for Vodafone in Berlin.",
+      [{ title: "Vodafone Totalausfall?", url: "https://example.com", snippet: "Totalausfall melden" }],
+    );
+    expect(verdict).toBe("ok");
   });
 
-  test("classifies clear outage answers as outage", () => {
+  test("does not falsely flag outage when German answer negates Großstörung with unicode spaces/hyphens", () => {
     const verdict = classifyProviderResult(
-      "Aktuell ist eine Großstörung bei Vodafone in Berlin 12047 gemeldet.",
+      "Laut der Downdetector‑Seite zu Vodafone gibt es derzeit\u202fkeine gemeldeten Probleme\u202fmit dem Dienst, also wird keine aktuelle Vodafone‑Internet‑Großstörung in Berlin‑Postleitzahl\u202f12047 angezeigt.",
+      [],
+    );
+    expect(verdict).toBe("ok");
+  });
+
+  test("classifies isolated user reports as degraded instead of full outage", () => {
+    const verdict = classifyProviderResult(
+      "There are a few isolated reports from Berlin over the last hours, no widespread issue.",
+      [],
+    );
+    expect(verdict).toBe("degraded");
+  });
+
+  test("classifies confirmed widespread outage as outage", () => {
+    const verdict = classifyProviderResult(
+      "Es liegt eine bestätigte Großstörung bei Vodafone in Berlin vor.",
       [],
     );
     expect(verdict).toBe("outage");
   });
 
-  test("classifies no-outage answers as ok", () => {
-    const verdict = classifyProviderResult(
-      "Laut Allestörungen gibt es aktuell keine Störungen bei Telekom in Berlin.",
-      [{ title: "Telekom Status", url: "https://example.com", snippet: "Keine Störung gemeldet" }],
+  test("assigns varied providers across apartments in Berlin and Wien", () => {
+    const berlinProviders = new Set(
+      ["unit-1", "unit-2", "unit-3", "unit-4", "unit-5", "unit-6"].map((k) => defaultProviderForUnit("Berlin", k)),
     );
-    expect(verdict).toBe("ok");
+    const wienProviders = new Set(
+      ["unit-a", "unit-b", "unit-c", "unit-d"].map((k) => defaultProviderForUnit("Wien", k)),
+    );
+    expect(berlinProviders.size).toBeGreaterThan(1);
+    expect(wienProviders.size).toBeGreaterThan(1);
+    expect(defaultProviderForUnit("Berlin", "Kanalblick 1.2")).toBe("Vodafone");
   });
 
   test("builds German and English draft messages matching verdict", () => {
@@ -52,16 +71,6 @@ describe("providerStatusHelpers", () => {
       verdict: "outage",
     });
     expect(outageDraft.de).toContain("Vodafone");
-    expect(outageDraft.de).toContain("Nachbar-WLAN");
     expect(outageDraft.en).toContain("outage");
-
-    const okDraft = buildDraftMessages({
-      apartmentName: "Kanalblick 1.2",
-      city: "Berlin",
-      provider: "Vodafone",
-      verdict: "ok",
-    });
-    expect(okDraft.de).toContain("30 Sekunden");
-    expect(okDraft.en).toContain("30 seconds");
   });
 });

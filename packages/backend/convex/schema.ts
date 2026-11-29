@@ -4,7 +4,23 @@ import { v } from "convex/values";
 /** Arbio-Prioritäten (HOW_WE_WORK): sofort, 2 Std., gleicher Arbeitstag, 24 Std. */
 export const priority = v.union(v.literal("urgent"), v.literal("high"), v.literal("medium"), v.literal("low"));
 
-export const ticketKind = v.union(v.literal("wifi_outage"), v.literal("sensor_offline"), v.literal("other"));
+export const ticketKind = v.union(
+  v.literal("wifi_outage"),
+  v.literal("heating_issue"),
+  v.literal("sensor_offline"),
+  v.literal("other"),
+);
+
+export const escalationStep = v.object({
+  id: v.string(),
+  label: v.string(),
+  trigger: v.string(),
+  afterMinutes: v.number(),
+  timing: v.union(v.literal("after_event"), v.literal("before_checkin")),
+  fromTeam: v.string(),
+  toTeam: v.string(),
+  active: v.boolean(),
+});
 
 export const ticketStatus = v.union(
   v.literal("detected"),
@@ -136,6 +152,7 @@ export default defineSchema({
     country: v.string(),
     maxOccupancy: v.number(),
     internetProvider: v.optional(v.string()),
+    heatingType: v.optional(v.union(v.literal("own_boiler"), v.literal("central"))),
     wifi: v.optional(
       v.object({
         ssid: v.string(),
@@ -375,4 +392,33 @@ export default defineSchema({
     startedAt: v.number(),
     finishedAt: v.optional(v.number()),
   }).index("by_unit_started", ["unitExternalId", "startedAt"]),
+
+  /** Konfigurierbare Playbooks für WLAN-Störung und Heizung (von `bun run seed` unberührt). */
+  workflowConfigs: defineTable({
+    key: v.union(v.literal("wlan"), v.literal("heating")),
+    active: v.boolean(),
+    thresholds: v.record(v.string(), v.number()),
+    options: v.optional(v.record(v.string(), v.union(v.string(), v.boolean(), v.number()))),
+    escalations: v.array(escalationStep),
+    updatedAt: v.number(),
+  }).index("by_key", ["key"]),
+
+  /** Frei konfigurierbare Wenn-Dann-Regeln für Reminder & Eskalationen (von `bun run seed` unberührt). */
+  alertRules: defineTable({
+    name: v.string(),
+    metric: v.union(
+      v.literal("offline_minutes"),
+      v.literal("wifi_down_minutes"),
+      v.literal("temperature_below"),
+      v.literal("temperature_above"),
+      v.literal("humidity_above"),
+    ),
+    threshold: v.number(),
+    durationMinutes: v.number(),
+    scope: v.string(),
+    action: v.union(v.literal("reminder"), v.literal("create_ticket"), v.literal("escalate")),
+    targetTeam: v.string(),
+    active: v.boolean(),
+    createdAt: v.number(),
+  }),
 });

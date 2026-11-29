@@ -7,14 +7,38 @@ export interface ProviderSource {
   publishedDate?: string;
 }
 
-const STRONG_OUTAGE_RE =
-  /\b(großstörung|totalausfall|netzausfall|internetausfall|glasfaser[- ]?störung|major outage|fiber outage|service outage|aktuell(?:e|en)? störung(?:en)?|störung gemeldet|ausfall gemeldet|down right now|aktuell gestört)\b/i;
+const PROVIDERS_BY_CITY: Record<string, string[]> = {
+  Berlin: ["Telekom", "Vodafone", "PYUR", "O2"],
+  Wien: ["Magenta", "A1", "Drei"],
+};
 
-const DEGRADED_RE =
-  /\b(störung|störungen|probleme|beeinträchtigung|wartung|einschränkung|unterbrechung|langsam|instabil|outage|issues|disruption|maintenance|degraded)\b/i;
+/** Deterministischer, gemischter Provider pro Apartment (Kanalblick bleibt bei Vodafone). */
+export function defaultProviderForUnit(city: string, key: string): string {
+  if (/kanalblick|kws|kbl/i.test(key)) return "Vodafone";
+  const pool = PROVIDERS_BY_CITY[city] ?? PROVIDERS_BY_CITY.Berlin;
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  }
+  return pool[hash % pool.length]!;
+}
 
 const NO_OUTAGE_RE =
-  /\b(keine störung(?:en)?|keine aktuellen störungen|keine probleme|alles funktioniert|normalbetrieb|no (?:current |known )?outages?|no problems|all systems operational|operating normally)\b/i;
+  /\b(keine\s+(?:[\p{L}\d]+[\s-]+){0,4}(?:störung(?:en)?|großstörung(?:en)?|probleme|ausfall|ausfälle|beeinträchtigung(?:en)?)|alles funktioniert|normalbetrieb|nicht gestört|no\s+(?:[\p{L}\d]+[\s-]+){0,4}(?:outages?|problems?|issues?|disruptions?)|do(?:es)? not (?:contain|report|indicate|show) (?:any )?(?:information about |evidence of )?(?:a |an )?(?:current |active )?outage|all systems operational|operating normally|normal service)\b/iu;
+
+const CONFIRMED_OUTAGE_RE =
+  /\b(großstörung|flächige störung|bestätigte störung|major outage|widespread outage|confirmed outage|active fiber outage|massive outage|aktuell(?:e|en)? (?:groß)?störung(?:en)? (?:in|im|für)|totalausfall (?:in|im|für))\b/iu;
+
+const ISOLATED_OR_DEGRADED_RE =
+  /\b(vereinzelt|einzelne meldungen|isolated reports?|minor|einige störungsmeldungen|beeinträchtigung|wartung|maintenance|störungssignale|disturbance signals?|reports? from)\b/iu;
+
+function normalizeText(input: string): string {
+  return input
+    .replace(/[\u00a0\u202f\u2009\u2007]/g, " ")
+    .replace(/[\u2010-\u2015]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 export function buildSearchQuery({
   provider,
@@ -34,26 +58,29 @@ export function buildSearchQuery({
   const custom = question?.trim();
 
   if (custom) {
-    return `${cleanProvider} ${location} ${custom} Störung aktuell`.replace(/\s+/g, " ").trim();
+    return `${cleanProvider} ${location} ${custom} Störung heute`.replace(/\s+/g, " ").trim();
   }
-  return `${cleanProvider} Internet Störung ${location} aktuell Status Ausfall`.replace(/\s+/g, " ").trim();
+  return `Gibt es heute eine aktuelle ${cleanProvider} Internet Großstörung in ${location}`.replace(/\s+/g, " ").trim();
 }
 
+/**
+ * Bewertet nur die synthetisierte Tavily-Antwort (nicht rohe Tracker-Seitentitel,
+ * die fast immer das Wort „Störung“ oder „Totalausfall“ im Template tragen).
+ */
 export function classifyProviderResult(answer: string | undefined, sources: ProviderSource[]): ProviderVerdict {
-  const combined = [answer ?? "", ...sources.map((s) => `${s.title} ${s.snippet}`)].join(" \n ");
-  if (!combined.trim()) return "unknown";
+  const text = normalizeText(answer ?? "");
+  if (!text) return sources.length > 0 ? "unknown" : "unknown";
 
-  const hasNoOutage = NO_OUTAGE_RE.test(answer ?? "") || (sources.length > 0 && NO_OUTAGE_RE.test(combined) && !STRONG_OUTAGE_RE.test(answer ?? ""));
-  if (hasNoOutage && !STRONG_OUTAGE_RE.test(answer ?? "")) {
-    return "ok";
+  if (NO_OUTAGE_RE.test(text)) {
+    return ISOLATED_OR_DEGRADED_RE.test(text) ? "degraded" : "ok";
   }
-  if (STRONG_OUTAGE_RE.test(answer ?? "") || STRONG_OUTAGE_RE.test(combined)) {
+  if (CONFIRMED_OUTAGE_RE.test(text) && !/\b(other areas|andere orte|nicht betroffen|keine daten)\b/iu.test(text)) {
     return "outage";
   }
-  if (DEGRADED_RE.test(answer ?? "") || DEGRADED_RE.test(combined)) {
+  if (ISOLATED_OR_DEGRADED_RE.test(text)) {
     return "degraded";
   }
-  return sources.length > 0 ? "ok" : "unknown";
+  return "ok";
 }
 
 export function buildDraftMessages({

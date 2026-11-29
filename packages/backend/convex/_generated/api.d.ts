@@ -20,6 +20,7 @@ import type * as providerStatus from "../providerStatus.js";
 import type * as seed from "../seed.js";
 import type * as sensors from "../sensors.js";
 import type * as units from "../units.js";
+import type * as workflows from "../workflows.js";
 
 import type {
   ApiFromModules,
@@ -40,6 +41,7 @@ declare const fullApi: ApiFromModules<{
   seed: typeof seed;
   sensors: typeof sensors;
   units: typeof units;
+  workflows: typeof workflows;
 }>;
 
 /**

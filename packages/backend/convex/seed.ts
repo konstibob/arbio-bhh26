@@ -13,6 +13,7 @@ import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import type { ActionCtx, MutationCtx } from "./_generated/server";
 import { DEMO_DEVICES, generateMeasurements } from "./lib/demoMeasurements";
+import { defaultProviderForUnit } from "./lib/providerStatusHelpers";
 import { retrySeedConflict } from "./lib/seedRetry";
 import { HOUR, MINUTE, berlinTime, nextWorkingDayAt } from "./lib/time";
 import jobsJson from "../../../data/arbio-bbh-2026/data/cleaning_and_repairs.json";
@@ -403,6 +404,7 @@ export const importBase = internalMutation({
           city: city.city!,
           country: city.country!,
           maxOccupancy: u.maxOccupancy,
+          internetProvider: defaultProviderForUnit(city.city!, `${u.resourceId}-${u.profile.name}`),
           wifi: wifi
             ? {
                 ssid: wifi.ssid,

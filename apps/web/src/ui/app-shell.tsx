@@ -1,5 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Building2, Cpu, Inbox, LayoutGrid, RotateCcw } from "lucide-react";
+import { Building2, Cpu, Inbox, LayoutGrid, RotateCcw, SlidersHorizontal } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { CURRENT_USER } from "@/domain/demo-data";
@@ -14,6 +14,7 @@ const NAV = [
   { to: "/apartments", label: "Apartments", icon: Building2 },
   { to: "/tickets", label: "Tickets", icon: Inbox },
   { to: "/devices", label: "Geräte", icon: Cpu },
+  { to: "/workflows", label: "Workflows", icon: SlidersHorizontal },
 ] as const;
 
 /** Navigation oben, damit Seiten wie die Ticket-Inbox die volle Breite bekommen. */
@@ -53,9 +54,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="ml-auto flex items-center gap-4 text-[13px]">
-          <div className="flex items-center gap-1.5" title="Demo-Uhr">
-            <span className="font-mono text-[10px] tracking-wide text-sa-muted uppercase">Demo</span>
-            <span className="ml-1">
+          <div className="flex items-center gap-1.5" title="Simulierte Uhr">
+            <span>
               <span className="text-sa-muted">{formatDay(state.now).split(",")[0]}</span> {formatTime(state.now)}
             </span>
             <button

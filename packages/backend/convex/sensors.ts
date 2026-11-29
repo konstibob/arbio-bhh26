@@ -42,21 +42,28 @@ export const register = mutation({
   },
 });
 
-/** DNS-SD discovery is performed on the operator's LAN. It never changes an assignment. */
+/** DNS-SD discovery is performed on the operator's LAN. Without `unitExternalId`, it never changes an assignment. */
 export const foundNearby = mutation({
   args: {
     hardwareId: v.string(), fingerprint: v.optional(v.string()),
     lanTemperatureC: v.optional(v.number()), lanHumidityPct: v.optional(v.number()), lanRssi: v.optional(v.number()),
+    unitExternalId: v.optional(v.string()),
   },
-  handler: async (ctx, { hardwareId, fingerprint, ...snapshot }) => {
+  handler: async (ctx, { hardwareId, fingerprint, unitExternalId, ...snapshot }) => {
     if (!/^[0-9a-f]{12}$/.test(hardwareId) || (fingerprint !== undefined && !/^[0-9a-f]{64}$/.test(fingerprint))) {
       throw new Error("Ungültige Sensoridentität.");
     }
+    await checkUnit(ctx, unitExternalId);
     const existing = await ctx.db.query("sensors").withIndex("by_hardware_id", q => q.eq("hardwareId", hardwareId)).unique();
     if (existing?.fingerprint && fingerprint && existing.fingerprint !== fingerprint) {
       throw new Error("Der Geräteschlüssel hat sich geändert. Zuordnung vor dem erneuten Koppeln prüfen.");
     }
-    const update = { ...snapshot, discoveredAt: Date.now(), ...(fingerprint ? { fingerprint } : {}) };
+    const update = {
+      ...snapshot,
+      discoveredAt: Date.now(),
+      ...(fingerprint ? { fingerprint } : {}),
+      ...(unitExternalId !== undefined ? { unitExternalId } : {}),
+    };
     if (existing) {
       await ctx.db.patch(existing._id, update);
       return existing._id;
@@ -117,6 +124,27 @@ export const setTemperatureOffset = mutation({
   },
 });
 
+/** Testmessung direkt über Convex erzeugen (funktioniert unabhängig von CORS/LAN-Zustand). */
+export const sendTestReading = mutation({
+  args: { sensorId: v.id("sensors") },
+  handler: async (ctx, { sensorId }) => {
+    const sensor = await ctx.db.get(sensorId);
+    if (!sensor) throw new Error("Gerät nicht gefunden.");
+    const now = Date.now();
+    await ctx.db.insert("sensorReadings", {
+      sensorId: sensor._id,
+      unitExternalId: sensor.unitExternalId,
+      measuredAt: now,
+      receivedAt: now,
+      internetOk: true,
+      temperatureC: 21.4,
+      extra: { humidityPct: 52, rssi: -58, test: true },
+    });
+    await ctx.db.patch(sensor._id, { lastSeenAt: now });
+    return { ok: true, measuredAt: now };
+  },
+});
+
 /**
  * Messungen je Wohnung mit zugeordnetem Gerät, ab `since`. Ohne `unitExternalId`
  * alle solchen Wohnungen (Übersicht), sonst nur die eine (Detailseite).
@@ -145,6 +173,12 @@ export const byUnit = query({
             receivedAt: r.receivedAt,
             internetOk: r.internetOk,
             temperatureC: temperatureForDisplay(r.temperatureC, devices.get(r.sensorId)),
+            humidityPct:
+              typeof r.extra?.humidityPct === "number"
+                ? r.extra.humidityPct
+                : typeof r.extra?.humidity === "number"
+                  ? r.extra.humidity
+                  : undefined,
           })),
         };
       }),

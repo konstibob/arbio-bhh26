@@ -1,32 +1,166 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import net from "node:net";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Each worktree runs its own local Convex backend. Conductor gives every workspace
-// ten ports starting at CONDUCTOR_PORT; outside Conductor the Convex/Vite defaults apply.
-const base = Number(process.env.CONDUCTOR_PORT) || null;
-export const ports = base
-  ? { convex: base, convexSite: base + 1, web: base + 2 }
-  : { convex: 3210, convexSite: 3211, web: 3001 };
+const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const FRONTEND_ENV = join(REPO_ROOT, "apps/web/.env");
+const PORTS_FILE = join(REPO_ROOT, ".worktree-ports.json");
 
-const frontendEnv = new URL("../apps/web/.env", import.meta.url);
+const WORKTREE_PORT_START = 41000;
+const WORKTREE_PORT_SLOTS = 900; // 41000..49990 in 10er-Schritten
+const PORT_STRIDE = 10;
 
-export function syncWebEnv() {
+function canonicalPath(dir) {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return dir;
+  }
+}
+
+function isMainCheckout(dir) {
+  try {
+    return statSync(join(dir, ".git")).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function hashedBasePort(dir) {
+  const digest = createHash("sha256").update(canonicalPath(dir)).digest();
+  const slot = digest.readUInt32BE(0) % WORKTREE_PORT_SLOTS;
+  return WORKTREE_PORT_START + slot * PORT_STRIDE;
+}
+
+/**
+ * Deterministische Wunsch-Ports pro Worktree:
+ * - In Conductor: CONDUCTOR_PORT (+0, +1, +2)
+ * - Im Main-Repo: 3210 / 3211 / 3001
+ * - In jedem Git-Worktree: stabiler Hash-Block in 41000..49990
+ */
+export function defaultPortsFor(dir = REPO_ROOT, env = process.env) {
+  const conductorBase = Number(env.CONDUCTOR_PORT);
+  if (Number.isInteger(conductorBase) && conductorBase > 0) {
+    return { convex: conductorBase, convexSite: conductorBase + 1, web: conductorBase + 2 };
+  }
+  if (isMainCheckout(dir)) {
+    return { convex: 3210, convexSite: 3211, web: 3001 };
+  }
+  const base = hashedBasePort(dir);
+  return { convex: base, convexSite: base + 1, web: base + 2 };
+}
+
+function canBind(port, host) {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.unref();
+    server.once("error", (err) => {
+      if (err.code === "EADDRNOTAVAIL" || err.code === "EAFNOSUPPORT") {
+        resolve(true);
+      } else {
+        resolve(false);
+      }
+    });
+    server.listen({ port, host, exclusive: true }, () => {
+      server.close(() => resolve(true));
+    });
+  });
+}
+
+export async function isPortFree(port) {
+  const [v4, v6] = await Promise.all([canBind(port, "127.0.0.1"), canBind(port, "::1")]);
+  return v4 && v6;
+}
+
+async function isTripleFree(candidate) {
+  const checks = await Promise.all([
+    isPortFree(candidate.convex),
+    isPortFree(candidate.convexSite),
+    isPortFree(candidate.web),
+  ]);
+  return checks.every(Boolean);
+}
+
+/**
+ * Prüft die Wunsch-Ports und weicht bei Belegung automatisch auf den nächsten
+ * freien 10er-Block aus, damit parallele Worktrees nie kollidieren.
+ */
+export async function resolveAvailablePorts(dir = REPO_ROOT, env = process.env) {
+  const preferred = defaultPortsFor(dir, env);
+  if (await isTripleFree(preferred)) {
+    return { ...preferred, fallback: false };
+  }
+
+  const startSlot =
+    preferred.convex >= WORKTREE_PORT_START &&
+    preferred.convex < WORKTREE_PORT_START + WORKTREE_PORT_SLOTS * PORT_STRIDE
+      ? Math.floor((preferred.convex - WORKTREE_PORT_START) / PORT_STRIDE) + 1
+      : Math.floor((hashedBasePort(dir) - WORKTREE_PORT_START) / PORT_STRIDE);
+
+  for (let i = 0; i < WORKTREE_PORT_SLOTS; i++) {
+    const slot = (startSlot + i) % WORKTREE_PORT_SLOTS;
+    const base = WORKTREE_PORT_START + slot * PORT_STRIDE;
+    const candidate = { convex: base, convexSite: base + 1, web: base + 2 };
+    if (await isTripleFree(candidate)) {
+      return { ...candidate, fallback: true };
+    }
+  }
+
+  throw new Error("Keine freien Ports für Convex und Vite gefunden.");
+}
+
+function isValidPorts(value) {
+  return (
+    value &&
+    Number.isInteger(value.convex) &&
+    Number.isInteger(value.convexSite) &&
+    Number.isInteger(value.web)
+  );
+}
+
+/**
+ * Liest die zuletzt von `sync-env.mjs` ermittelten Ports dieses Worktrees
+ * (oder berechnet die deterministischen Standard-Ports als Fallback).
+ */
+export function readWorktreePorts(dir = REPO_ROOT, env = process.env) {
+  try {
+    const parsed = JSON.parse(readFileSync(join(dir, ".worktree-ports.json"), "utf8"));
+    if (isValidPorts(parsed)) {
+      return { convex: parsed.convex, convexSite: parsed.convexSite, web: parsed.web };
+    }
+  } catch {
+    // Noch nicht synchronisiert -> deterministische Ports nutzen.
+  }
+  return defaultPortsFor(dir, env);
+}
+
+export const ports = readWorktreePorts();
+
+export function syncWebEnv(resolved = ports) {
   let existing = "";
   try {
-    existing = readFileSync(frontendEnv, "utf8");
+    existing = readFileSync(FRONTEND_ENV, "utf8");
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
 
-  const entry = `VITE_CONVEX_URL=http://127.0.0.1:${ports.convex}`;
+  const entry = `VITE_CONVEX_URL=http://127.0.0.1:${resolved.convex}`;
   const updated = /^VITE_CONVEX_URL=.*$/m.test(existing)
     ? existing.replace(/^VITE_CONVEX_URL=.*$/m, entry)
     : `${existing.trimEnd()}\n${entry}`.trimStart();
 
-  writeFileSync(frontendEnv, `${updated.trimEnd()}\n`);
+  writeFileSync(FRONTEND_ENV, `${updated.trimEnd()}\n`);
+  writeFileSync(
+    PORTS_FILE,
+    `${JSON.stringify({ convex: resolved.convex, convexSite: resolved.convexSite, web: resolved.web }, null, 2)}\n`,
+  );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  syncWebEnv();
-  console.log(`Convex: http://127.0.0.1:${ports.convex} · Web: http://localhost:${ports.web}`);
+if (process.argv[1] && canonicalPath(process.argv[1]) === canonicalPath(fileURLToPath(import.meta.url))) {
+  const resolved = await resolveAvailablePorts();
+  syncWebEnv(resolved);
+  const note = resolved.fallback ? " (automatisch auf freien Port ausgewichen)" : "";
+  console.log(`Convex: http://127.0.0.1:${resolved.convex} · Web: http://localhost:${resolved.web}${note}`);
 }

@@ -190,3 +190,29 @@ test("the reference sensor offset applies once to LAN, detail, latest and apartm
   await expect(t.mutation(api.sensors.setTemperatureOffset, { sensorId, offsetC: NaN })).rejects.toThrow();
   expect((await t.run(ctx => ctx.db.query("sensorReadings").first()))?.temperatureC).toBe(27.5);
 });
+
+test("LAN discovery can assign a unit directly while keeping existing assignments when omitted", async () => {
+  const t = convexTest({ schema, modules });
+  const hardwareId = "112233445566";
+  const unitA = await t.mutation(api.units.create, { name: "Loft A", building: "Haus", city: "Berlin" });
+  const unitB = await t.mutation(api.units.create, { name: "Loft B", building: "Haus", city: "Wien" });
+
+  const sensorId = await t.mutation(api.sensors.foundNearby, {
+    hardwareId,
+    lanTemperatureC: 21.5,
+    unitExternalId: unitA.externalId,
+  });
+  expect((await t.query(api.sensors.list, {}))[0]?.unitExternalId).toBe(unitA.externalId);
+
+  // Subsequent discovery without unitExternalId keeps the existing assignment.
+  await t.mutation(api.sensors.foundNearby, { hardwareId, lanTemperatureC: 22.0 });
+  expect((await t.query(api.sensors.list, {}))[0]?.unitExternalId).toBe(unitA.externalId);
+
+  // Explicit unitExternalId updates the assignment, and invalid units are rejected.
+  await t.mutation(api.sensors.foundNearby, { hardwareId, unitExternalId: unitB.externalId });
+  expect((await t.query(api.sensors.list, {}))[0]?.unitExternalId).toBe(unitB.externalId);
+  await expect(
+    t.mutation(api.sensors.foundNearby, { hardwareId, unitExternalId: "unt-missing" }),
+  ).rejects.toThrow("Wohnung");
+  expect(sensorId).toBeDefined();
+});

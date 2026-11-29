@@ -19,8 +19,13 @@ export interface Condition {
 
 export const TONE_ORDER: Record<Tone, number> = { bad: 0, warn: 1, idle: 2, ok: 3 };
 
-export function describeCondition(apartment: Apartment, measurements: Measurement[], now: number): Condition {
-  const status = wlanStatus(apartment, measurements, now);
+export function describeCondition(
+  apartment: Apartment,
+  measurements: Measurement[],
+  now: number,
+  heartbeatTimeoutMs?: number,
+): Condition {
+  const status = wlanStatus(apartment, measurements, now, heartbeatTimeoutMs);
   const last = latestMeasurement(measurements);
   const at = (t: number) => formatRelativeDay(t, now);
 

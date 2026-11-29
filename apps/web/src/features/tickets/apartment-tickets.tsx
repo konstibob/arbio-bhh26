@@ -26,7 +26,8 @@ export function ApartmentTickets({
 
   return (
     <section>
-      <div className="mb-2.5 flex items-center justify-between gap-2">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-[20px] font-normal tracking-tight">Tickets</h2>
         <Segmented
           value={tab}
           options={[

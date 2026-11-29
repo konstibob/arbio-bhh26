@@ -86,18 +86,23 @@ export function latestMeasurement(measurements: Measurement[]) {
   return latest;
 }
 
-export function isEspOnline(measurements: Measurement[], now: number) {
+export function isEspOnline(measurements: Measurement[], now: number, heartbeatTimeoutMs = HEARTBEAT_TIMEOUT) {
   const last = latestMeasurement(measurements);
-  return !!last && now - last.heartbeatAt <= HEARTBEAT_TIMEOUT;
+  return !!last && now - last.heartbeatAt <= heartbeatTimeoutMs;
 }
 
 /**
  * Aktueller WLAN-Zustand. Fehlender Heartbeat ist kein Beweis für einen
  * Internetausfall → eigener Zustand "kein_signal" statt "gestört".
  */
-export function wlanStatus(apartment: Apartment, measurements: Measurement[], now: number): WlanStatus {
+export function wlanStatus(
+  apartment: Apartment,
+  measurements: Measurement[],
+  now: number,
+  heartbeatTimeoutMs = HEARTBEAT_TIMEOUT,
+): WlanStatus {
   if (!apartment.monitoringActive) return "inaktiv";
-  if (!isEspOnline(measurements, now)) return "kein_signal";
+  if (!isEspOnline(measurements, now, heartbeatTimeoutMs)) return "kein_signal";
   const recent = measurements
     .filter((m) => now - m.measuredAt <= 30 * MINUTE)
     .sort((a, b) => b.measuredAt - a.measuredAt);
