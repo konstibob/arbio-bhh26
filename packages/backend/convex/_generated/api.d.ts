@@ -11,12 +11,16 @@
 import type * as healthCheck from "../healthCheck.js";
 import type * as http from "../http.js";
 import type * as lib_demoMeasurements from "../lib/demoMeasurements.js";
+import type * as lib_providerStatusHelpers from "../lib/providerStatusHelpers.js";
 import type * as lib_seedRetry from "../lib/seedRetry.js";
 import type * as lib_sensorPayload from "../lib/sensorPayload.js";
+import type * as lib_temperature from "../lib/temperature.js";
 import type * as lib_time from "../lib/time.js";
+import type * as providerStatus from "../providerStatus.js";
 import type * as seed from "../seed.js";
 import type * as sensors from "../sensors.js";
 import type * as units from "../units.js";
+import type * as workflows from "../workflows.js";
 
 import type {
   ApiFromModules,
@@ -28,12 +32,16 @@ declare const fullApi: ApiFromModules<{
   healthCheck: typeof healthCheck;
   http: typeof http;
   "lib/demoMeasurements": typeof lib_demoMeasurements;
+  "lib/providerStatusHelpers": typeof lib_providerStatusHelpers;
   "lib/seedRetry": typeof lib_seedRetry;
   "lib/sensorPayload": typeof lib_sensorPayload;
+  "lib/temperature": typeof lib_temperature;
   "lib/time": typeof lib_time;
+  providerStatus: typeof providerStatus;
   seed: typeof seed;
   sensors: typeof sensors;
   units: typeof units;
+  workflows: typeof workflows;
 }>;
 
 /**

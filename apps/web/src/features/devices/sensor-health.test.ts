@@ -10,9 +10,11 @@ const cloud = {
 
 describe("Sensoranzeige", () => {
   test("Temperaturgrenzen und Feuchtestufen", () => {
-    expect([14.9, 15, 17.9, 18, 25, 25.1].map(temperatureBand))
+    expect([14.9, 15, 17.9, 18, 25, 25.1].map((c) => temperatureBand(c)))
       .toEqual(["cold-alert", "cold", "cold", "normal", "normal", "hot"]);
-    expect([0, 59.9, 60, 69.9, 70, 100].map(humidityDrops)).toEqual([1, 1, 2, 2, 3, 3]);
+    expect([0, 59.9, 60, 69.9, 70, 100].map((p) => humidityDrops(p))).toEqual([1, 1, 2, 2, 3, 3]);
+    expect(temperatureBand(19, { coldAlertTempC: 16, minTempStayC: 20, hotAlertTempC: 24 })).toBe("cold");
+    expect(humidityDrops(65, { humidityWarnPct: 55, humidityAlertPct: 65 })).toBe(3);
   });
   test("Ein fehlgeschlagener Internettest lässt den Empfang und den Sensorstatus intakt", () => {
     expect(sensorHealth(cloud, now)).toMatchObject({ sending: true, wifi: "good", humidity: 62, temperature: 22.5 });

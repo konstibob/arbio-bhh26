@@ -19,7 +19,13 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** Neue Wohnung in Convex anlegen. Ein Gerät ordnet man danach auf der Geräte-Seite zu. */
-function AddApartmentForm({ onDone }: { onDone: () => void }) {
+function AddApartmentForm({
+  onDone,
+  onCreated,
+}: {
+  onDone: () => void;
+  onCreated?: (unit: { externalId: string; ref: string }) => void;
+}) {
   const create = useMutation(api.units.create);
   const [name, setName] = useState("");
   const [building, setBuilding] = useState("");
@@ -31,8 +37,9 @@ function AddApartmentForm({ onDone }: { onDone: () => void }) {
     e.preventDefault();
     setBusy(true);
     try {
-      const { ref } = await create({ name, building, city, address: address || undefined });
-      toast.success(`${name.trim()} angelegt (${ref})`);
+      const created = await create({ name, building, city, address: address || undefined });
+      toast.success(`${name.trim()} angelegt (${created.ref})`);
+      onCreated?.(created);
       onDone();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Anlegen fehlgeschlagen");
@@ -76,10 +83,18 @@ function AddApartmentForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-export function AddApartmentDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function AddApartmentDialog({
+  open,
+  onClose,
+  onCreated,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onCreated?: (unit: { externalId: string; ref: string }) => void;
+}) {
   return (
     <Modal open={open} onClose={onClose} title="Apartment hinzufügen">
-      <AddApartmentForm onDone={onClose} />
+      <AddApartmentForm onDone={onClose} onCreated={onCreated} />
     </Modal>
   );
 }

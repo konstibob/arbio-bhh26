@@ -26,6 +26,7 @@ import {
 } from "@/features/tickets/rules";
 import type { Apartment, GuestMessage, Measurement, Priority, Team, Ticket } from "@/domain/types";
 import { sensorHealth, type SensorHealth } from "@/features/devices/sensor-health";
+import { useWorkflowThresholds } from "@/features/workflows/thresholds";
 import { receivedBy } from "@/features/wlan/wlan";
 
 interface State {
@@ -136,13 +137,14 @@ const NO_DEVICE: Condition = {
 export function useApartments(): ApartmentView[] {
   const { state } = useSensarbio();
   const { now: realNow, units, live, sensors } = useLiveData();
+  const thresholds = useWorkflowThresholds();
   return useMemo(() => {
     const view = (base: Apartment, createdInApp: boolean): ApartmentView => {
       const liveUnit = live.get(base.id);
       const a = liveUnit ? { ...base, monitoringActive: true } : base;
       const now = liveUnit ? realNow : state.now;
       const measurements: Measurement[] = liveUnit ? toMeasurements(liveUnit) : receivedBy(measurementsFor(a.id), now);
-      const condition = createdInApp && !liveUnit ? NO_DEVICE : describeCondition(a, measurements, now);
+      const condition = createdInApp && !liveUnit ? NO_DEVICE : describeCondition(a, measurements, now, thresholds.heartbeatTimeoutMs);
       const assigned = (sensors ?? []).filter(s => s.unitExternalId === a.id);
       const sending = !["inaktiv", "kein_signal"].includes(condition.status);
       const demoHealth: SensorHealth = {
@@ -152,7 +154,7 @@ export function useApartments(): ApartmentView[] {
       };
       return {
         ...a, condition,
-        healthRows: assigned.length ? assigned.map(s => ({ id: s._id, name: s.name, hardwareId: s.hardwareId, health: sensorHealth(s, realNow) }))
+        healthRows: assigned.length ? assigned.map(s => ({ id: s._id, name: s.name, hardwareId: s.hardwareId, health: sensorHealth(s, realNow, thresholds) }))
           : liveUnit || createdInApp ? [] : [{ id: a.deviceId, name: a.deviceId, demo: true, health: demoHealth }],
         strip: dayStrip(measurements, now),
         openTicket: state.tickets.find((t) => t.apartmentId === a.id && t.stage !== "abgeschlossen"),
@@ -165,5 +167,5 @@ export function useApartments(): ApartmentView[] {
       ...APARTMENTS.map((a) => view(a, false)),
       ...created.map((u) => view(appApartment(u, live.get(u.externalId)), true)),
     ];
-  }, [state.now, state.tickets, realNow, units, live, sensors]);
+  }, [state.now, state.tickets, realNow, units, live, sensors, thresholds]);
 }

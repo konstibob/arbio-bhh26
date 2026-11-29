@@ -19,7 +19,7 @@ export function PageHeader({
     <header className="mb-8">
       <div className="flex min-h-8 items-center gap-3">
         {controls}
-        {live !== null && <MonoLabel className="ml-auto rounded-full bg-sa-chip px-2.5 py-1">{live ? "Live" : "Demo"}</MonoLabel>}
+        {live === true && <MonoLabel className="ml-auto rounded-full bg-sa-chip px-2.5 py-1">Live</MonoLabel>}
       </div>
       <h1 className="mt-8 text-[30px] font-normal tracking-tight">{title}</h1>
       {subtitle && <div className="mt-1 text-[14px] text-sa-muted">{subtitle}</div>}

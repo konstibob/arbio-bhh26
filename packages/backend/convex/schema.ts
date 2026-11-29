@@ -4,7 +4,23 @@ import { v } from "convex/values";
 /** Arbio-Prioritäten (HOW_WE_WORK): sofort, 2 Std., gleicher Arbeitstag, 24 Std. */
 export const priority = v.union(v.literal("urgent"), v.literal("high"), v.literal("medium"), v.literal("low"));
 
-export const ticketKind = v.union(v.literal("wifi_outage"), v.literal("sensor_offline"), v.literal("other"));
+export const ticketKind = v.union(
+  v.literal("wifi_outage"),
+  v.literal("heating_issue"),
+  v.literal("sensor_offline"),
+  v.literal("other"),
+);
+
+export const escalationStep = v.object({
+  id: v.string(),
+  label: v.string(),
+  trigger: v.string(),
+  afterMinutes: v.number(),
+  timing: v.union(v.literal("after_event"), v.literal("before_checkin")),
+  fromTeam: v.string(),
+  toTeam: v.string(),
+  active: v.boolean(),
+});
 
 export const ticketStatus = v.union(
   v.literal("detected"),
@@ -135,6 +151,8 @@ export default defineSchema({
     city: v.string(),
     country: v.string(),
     maxOccupancy: v.number(),
+    internetProvider: v.optional(v.string()),
+    heatingType: v.optional(v.union(v.literal("own_boiler"), v.literal("central"))),
     wifi: v.optional(
       v.object({
         ssid: v.string(),
@@ -348,4 +366,68 @@ export default defineSchema({
     actorId: v.optional(v.id("employees")),
     teamId: v.optional(v.id("teams")),
   }).index("by_ticket", ["ticketId", "at"]),
+
+  /** Live-Recherchen des WLAN-Provider-Agenten (Tavily) pro Apartment. */
+  providerChecks: defineTable({
+    unitExternalId: v.string(),
+    apartmentName: v.string(),
+    city: v.string(),
+    address: v.optional(v.string()),
+    provider: v.string(),
+    question: v.optional(v.string()),
+    status: v.union(v.literal("running"), v.literal("done"), v.literal("error")),
+    verdict: v.optional(
+      v.union(v.literal("outage"), v.literal("degraded"), v.literal("ok"), v.literal("unknown")),
+    ),
+    steps: v.array(
+      v.object({
+        at: v.number(),
+        label: v.string(),
+        detail: v.optional(v.string()),
+      }),
+    ),
+    summary: v.optional(v.string()),
+    draftMessageDe: v.optional(v.string()),
+    draftMessageEn: v.optional(v.string()),
+    sources: v.array(
+      v.object({
+        title: v.string(),
+        url: v.string(),
+        snippet: v.string(),
+        publishedDate: v.optional(v.string()),
+      }),
+    ),
+    error: v.optional(v.string()),
+    startedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+  }).index("by_unit_started", ["unitExternalId", "startedAt"]),
+
+  /** Konfigurierbare Playbooks für WLAN-Störung und Heizung (von `bun run seed` unberührt). */
+  workflowConfigs: defineTable({
+    key: v.union(v.literal("wlan"), v.literal("heating")),
+    active: v.boolean(),
+    thresholds: v.record(v.string(), v.number()),
+    options: v.optional(v.record(v.string(), v.union(v.string(), v.boolean(), v.number()))),
+    escalations: v.array(escalationStep),
+    updatedAt: v.number(),
+  }).index("by_key", ["key"]),
+
+  /** Frei konfigurierbare Wenn-Dann-Regeln für Reminder & Eskalationen (von `bun run seed` unberührt). */
+  alertRules: defineTable({
+    name: v.string(),
+    metric: v.union(
+      v.literal("offline_minutes"),
+      v.literal("wifi_down_minutes"),
+      v.literal("temperature_below"),
+      v.literal("temperature_above"),
+      v.literal("humidity_above"),
+    ),
+    threshold: v.number(),
+    durationMinutes: v.number(),
+    scope: v.string(),
+    action: v.union(v.literal("reminder"), v.literal("create_ticket"), v.literal("escalate")),
+    targetTeam: v.string(),
+    active: v.boolean(),
+    createdAt: v.number(),
+  }),
 });

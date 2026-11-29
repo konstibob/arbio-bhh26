@@ -21,7 +21,6 @@ export function WlanPanel({
   onChange,
 }: {
   apartment: Apartment;
-  /** Bis `now` empfangene Messungen: Demo-Daten oder die eines echten Geräts. */
   measurements: Measurement[];
   now: number;
   range: RangeKey;
@@ -50,6 +49,7 @@ export function WlanPanel({
             {outages} {outages === 1 ? "Störung" : "Störungen"} in {RANGES[range].label}
           </div>
         </div>
+
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <Segmented
             value={view}

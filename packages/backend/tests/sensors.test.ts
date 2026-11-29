@@ -225,3 +225,29 @@ test("a manual Wi-Fi refresh appears in device history without counting as a clo
   await t.finishAllScheduledFunctions(() => {});
   expect(await history()).toHaveLength(0);
 });
+
+test("LAN discovery can assign a unit directly while keeping existing assignments when omitted", async () => {
+  const t = convexTest({ schema, modules });
+  const hardwareId = "112233445566";
+  const unitA = await t.mutation(api.units.create, { name: "Loft A", building: "Haus", city: "Berlin" });
+  const unitB = await t.mutation(api.units.create, { name: "Loft B", building: "Haus", city: "Wien" });
+
+  const sensorId = await t.mutation(api.sensors.foundNearby, {
+    hardwareId,
+    lanTemperatureC: 21.5,
+    unitExternalId: unitA.externalId,
+  });
+  expect((await t.query(api.sensors.list, {}))[0]?.unitExternalId).toBe(unitA.externalId);
+
+  // Subsequent discovery without unitExternalId keeps the existing assignment.
+  await t.mutation(api.sensors.foundNearby, { hardwareId, lanTemperatureC: 22.0 });
+  expect((await t.query(api.sensors.list, {}))[0]?.unitExternalId).toBe(unitA.externalId);
+
+  // Explicit unitExternalId updates the assignment, and invalid units are rejected.
+  await t.mutation(api.sensors.foundNearby, { hardwareId, unitExternalId: unitB.externalId });
+  expect((await t.query(api.sensors.list, {}))[0]?.unitExternalId).toBe(unitB.externalId);
+  await expect(
+    t.mutation(api.sensors.foundNearby, { hardwareId, unitExternalId: "unt-missing" }),
+  ).rejects.toThrow("Wohnung");
+  expect(sensorId).toBeDefined();
+});

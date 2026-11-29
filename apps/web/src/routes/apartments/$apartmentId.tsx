@@ -1,22 +1,26 @@
 import { api } from "@my-better-t-app/backend/convex/_generated/api";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { ArrowLeft, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ArrowLeft, RefreshCw, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { LiveLoader } from "@/components/loader";
 import { measurementsFor } from "@/domain/demo-data";
-import { DAY, HOUR, OCCUPANCY_LABEL } from "@/domain/format";
+import { DAY, HOUR } from "@/domain/format";
 import { toMeasurements } from "@/domain/live";
 import { ORIGIN_LABEL, parseDetailSearch, type DetailSearch } from "@/domain/search";
 import { useApartments, useSensarbio } from "@/domain/store";
+import type { Measurement } from "@/domain/types";
+import { ApartmentHealth } from "@/features/apartments/apartment-tile";
+import { useRequestReading } from "@/features/devices/request-reading";
 import { ApartmentTickets } from "@/features/tickets/apartment-tickets";
 import { isOpen } from "@/features/tickets/rules";
+import { ClimatePanel, type ClimateReading } from "@/features/wlan/climate-panel";
+import { ProviderAgentControl } from "@/features/wlan/provider-agent";
 import { receivedBy } from "@/features/wlan/wlan";
 import { WlanPanel } from "@/features/wlan/wlan-panel";
-import { MonoLabel } from "@/ui/primitives";
-import { ApartmentHealth } from "@/features/apartments/apartment-tile";
+import { Button } from "@/ui/primitives";
 
 export const Route = createFileRoute("/apartments/$apartmentId")({
   validateSearch: parseDetailSearch,
@@ -29,17 +33,39 @@ function ApartmentDetailPage() {
   const navigate = Route.useNavigate();
   const { state } = useSensarbio();
   const apartment = useApartments().find((a) => a.id === apartmentId);
-  // In der App angelegte Apartments kommen aus Convex und sind beim ersten Render evtl. noch nicht da.
   const units = useQuery(api.units.list);
   const removeUnit = useMutation(api.units.remove);
+  const { request: requestLiveReading, busy: liveRefreshing } = useRequestReading();
+  const [pingingMock, setPingingMock] = useState(false);
+  const [mockPings, setMockPings] = useState<{ wlan: Measurement; climate: ClimateReading }[]>([]);
   const [since] = useState(() => Math.floor((Date.now() - 30 * DAY) / HOUR) * HOUR);
   const liveHistory = useQuery(api.sensors.byUnit, apartment?.live ? { since, unitExternalId: apartmentId } : "skip");
   const now = apartment?.live?.now ?? state.now;
+  const range = search.range ?? "24h";
+
+  useEffect(() => {
+    setMockPings([]);
+  }, [apartmentId]);
+
   const measurements = useMemo(() => {
-    if (!apartment?.live) return receivedBy(measurementsFor(apartmentId), state.now);
+    if (!apartment?.live) {
+      return [...receivedBy(measurementsFor(apartmentId), state.now), ...mockPings.map((p) => p.wlan)];
+    }
     const unit = liveHistory?.[0];
     return unit ? toMeasurements(unit) : [];
-  }, [apartment?.live, apartmentId, liveHistory, state.now]);
+  }, [apartment?.live, apartmentId, liveHistory, state.now, mockPings]);
+
+  const climateReadings = useMemo<ClimateReading[]>(() => {
+    const unit = liveHistory?.[0];
+    const base = unit
+      ? unit.readings.map((r) => ({
+          measuredAt: r.measuredAt,
+          temperatureC: r.temperatureC,
+          humidityPct: r.humidityPct,
+        }))
+      : [];
+    return [...base, ...mockPings.map((p) => p.climate)];
+  }, [liveHistory, mockPings]);
 
   if (!apartment) {
     if (units === undefined) return <LiveLoader />;
@@ -51,8 +77,60 @@ function ApartmentDetailPage() {
     );
   }
 
+  const unitMeta = units?.find((u) => u.externalId === apartment.id);
   const tickets = state.tickets.filter((t) => t.apartmentId === apartmentId);
   const setSearch = (patch: Partial<DetailSearch>) => navigate({ search: (prev) => ({ ...prev, ...patch }), replace: true });
+
+  const hardwareId = apartment.healthRows.find((r) => r.hardwareId)?.hardwareId;
+  const canRefreshLive = !!hardwareId && import.meta.env.DEV;
+  const isMockApartment = !apartment.live;
+  const refreshing = liveRefreshing || pingingMock;
+
+  const refreshOrPing = async () => {
+    if (refreshing) return;
+    if (canRefreshLive && hardwareId) {
+      await requestLiveReading(hardwareId);
+      return;
+    }
+    if (isMockApartment) {
+      setPingingMock(true);
+      await new Promise((r) => setTimeout(r, 550));
+      setPingingMock(false);
+      const ok = apartment.condition.tone === "ok";
+      const jitter = Math.round((Math.random() - 0.5) * 6) / 10;
+      const freshTemp = Math.round((apartment.temperatureC + jitter) * 10) / 10;
+      const freshHum = Math.round(48 + Math.random() * 10);
+      const ts = now;
+      setMockPings((prev) => [
+        ...prev,
+        {
+          wlan: {
+            id: `ping-${Date.now()}`,
+            apartmentId: apartment.id,
+            deviceId: apartment.deviceId,
+            measuredAt: ts,
+            receivedAt: ts,
+            internetOk: ok,
+            heartbeatAt: ts,
+          },
+          climate: {
+            measuredAt: ts,
+            temperatureC: freshTemp,
+            humidityPct: freshHum,
+          },
+        },
+      ]);
+      if (ok) {
+        toast.success(
+          `Neuer Messwert empfangen · WLAN OK · ${freshTemp.toFixed(1).replace(".", ",")} °C · ${freshHum} %`,
+        );
+      } else {
+        toast.error(
+          `Neuer Messwert empfangen · ${apartment.condition.label} · ${freshTemp.toFixed(1).replace(".", ",")} °C · ${freshHum} %`,
+        );
+      }
+    }
+  };
 
   const confirmRemove = async () => {
     if (!window.confirm(`„${apartment.name}“ löschen? Zugeordnete Geräte werden frei.`)) return;
@@ -65,40 +143,55 @@ function ApartmentDetailPage() {
     <>
       <div className="flex items-center gap-3">
         <BackLink search={search} />
-        {apartment.createdInApp && (
-          <button
-            type="button"
-            onClick={confirmRemove}
-            title="Apartment löschen"
-            className="ml-auto rounded-full p-1.5 text-sa-muted hover:bg-sa-chip hover:text-sa-red"
-          >
-            <Trash2 className="size-4" />
-          </button>
-        )}
-        <MonoLabel className={`${apartment.createdInApp ? "" : "ml-auto "}rounded-full bg-sa-chip px-2.5 py-1`}>
-          {apartment.live ? "Live" : "Demo"}
-        </MonoLabel>
+        <div className="ml-auto flex items-center gap-2">
+          {(canRefreshLive || isMockApartment) && (
+            <Button variant="ghost" onClick={refreshOrPing} disabled={refreshing} className="px-4 py-2 text-[13px]">
+              <RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} />
+              {canRefreshLive ? "Daten aktualisieren" : "Gerät anpingen"}
+            </Button>
+          )}
+          {apartment.createdInApp && (
+            <button
+              type="button"
+              onClick={confirmRemove}
+              title="Apartment löschen"
+              className="rounded-full p-2 text-sa-muted hover:bg-sa-chip hover:text-sa-red"
+            >
+              <Trash2 className="size-4" />
+            </button>
+          )}
+        </div>
       </div>
 
       <h1 className="mt-6 text-[30px] font-normal tracking-tight">{apartment.name}</h1>
-      <div className="my-2 max-w-md"><ApartmentHealth apartment={apartment} /></div>
-      <div className="mt-1 text-[13px] text-sa-muted">
-        {apartment.building}, {apartment.city} · {!apartment.createdInApp && `${OCCUPANCY_LABEL[apartment.occupancy]} · `}
-        {apartment.ref} ·{" "}
-        <Link to="/devices" className="hover:text-sa-ink">
-          {apartment.live ? `Gerät: ${apartment.live.sensors.map((s) => s.name).join(", ")}` : apartment.createdInApp ? "Gerät zuordnen" : "Demo-Sensor"}
-        </Link>
+
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="max-w-md">
+          <ApartmentHealth apartment={apartment} hideRefresh />
+        </div>
+        <ProviderAgentControl
+          apartment={apartment}
+          address={unitMeta?.address}
+          internetProvider={unitMeta?.internetProvider}
+        />
       </div>
 
-      <div className="mt-8 grid items-start gap-4 2xl:grid-cols-[minmax(0,1.4fr)_minmax(480px,1fr)]">
+      <div className="mt-7 space-y-5">
         <WlanPanel
           apartment={apartment}
           measurements={measurements}
           now={now}
-          range={search.range ?? "24h"}
+          range={range}
           view={search.view ?? "verlauf"}
           highlightIds={tickets.filter(isOpen).flatMap((t) => t.triggeringMeasurementIds)}
           onChange={setSearch}
+        />
+        <ClimatePanel
+          apartmentId={apartment.id}
+          baseTempC={apartment.temperatureC}
+          readings={climateReadings}
+          now={now}
+          range={range}
         />
         <ApartmentTickets tickets={tickets} tab={search.tickets ?? "offen"} onTabChange={(tab) => setSearch({ tickets: tab })} />
       </div>
