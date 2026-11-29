@@ -4,9 +4,10 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { ticketStatusLabel } from "@/features/apartments/condition";
-import { PRIORITY_LABEL, STAGE_LABEL, TEAM_LABEL, formatDuration, formatRelativeDay } from "@/domain/format";
+import { formatDuration, formatRelativeDay } from "@/domain/format";
+import { localizeTicketText, localizeTicketTitle, priorityLabel, stageLabel, teamLabel } from "@/domain/i18n";
 import { CONTROL_TESTS_REQUIRED, closeBlockers, handoverPending, isOpen } from "@/features/tickets/rules";
-import { useSensarbio } from "@/domain/store";
+import { useI18n, useSensarbio } from "@/domain/store";
 import type { Ticket, TicketStage } from "@/domain/types";
 
 import { Button, Card, KeyValue, MonoLabel } from "@/ui/primitives";
@@ -15,13 +16,14 @@ const STEPS: TicketStage[] = ["erkannt", "diagnose", "einsatz", "pruefung"];
 
 export function TicketCard({ ticket }: { ticket: Ticket }) {
   const { state, dispatch } = useSensarbio();
+  const { lang, t } = useI18n();
   const [showLog, setShowLog] = useState(false);
   const now = state.now;
-  const at = (t: number) => formatRelativeDay(t, now);
+  const at = (ts: number) => formatRelativeDay(ts, now, lang);
   const open = isOpen(ticket);
   const pending = handoverPending(ticket);
   const overdue = open && now > ticket.dueAt;
-  const blockers = closeBlockers(ticket);
+  const blockers = closeBlockers(ticket, lang);
   const rule = ticket.handover?.acceptedAt ? undefined : ticket.nextRule;
   const ruleFired = !!rule && ticket.firedRuleIds.includes(rule.id);
   const act = (type: "accept" | "technician" | "guestInformed" | "close") => dispatch({ type, ticketId: ticket.id });
@@ -35,20 +37,24 @@ export function TicketCard({ ticket }: { ticket: Ticket }) {
           search={{ status: open ? undefined : "abgeschlossen", id: ticket.id }}
           className="text-[13px] text-sa-brand hover:underline"
         >
-          Verlauf & Nachrichten öffnen
+          {t("Verlauf & Nachrichten öffnen", "Open timeline & messages")}
         </Link>
         <span className={cn("ml-auto text-[13px]", overdue ? "text-sa-red" : "text-sa-muted")}>
           {open
-            ? `Frist ${at(ticket.dueAt)} · ${overdue ? `${formatDuration(now - ticket.dueAt)} überfällig` : `noch ${formatDuration(ticket.dueAt - now)}`}`
-            : `Geschlossen ${at(ticket.closedAt!)}`}
+            ? `${t("Frist", "Due")} ${at(ticket.dueAt)} · ${
+                overdue
+                  ? t(`${formatDuration(now - ticket.dueAt, lang)} überfällig`, `${formatDuration(now - ticket.dueAt, lang)} overdue`)
+                  : t(`noch ${formatDuration(ticket.dueAt - now, lang)}`, `${formatDuration(ticket.dueAt - now, lang)} left`)
+              }`
+            : `${t("Geschlossen", "Closed")} ${at(ticket.closedAt!)}`}
         </span>
       </div>
 
       <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h3 className="text-[22px] tracking-tight">{ticket.title}</h3>
-        <span className="rounded-full bg-sa-chip px-2 py-0.5 text-[12px]">{PRIORITY_LABEL[ticket.priority]}</span>
+        <h3 className="text-[22px] tracking-tight">{localizeTicketTitle(ticket.title, lang)}</h3>
+        <span className="rounded-full bg-sa-chip px-2 py-0.5 text-[12px]">{priorityLabel(ticket.priority, lang)}</span>
         <span className={cn("text-[14px]", ruleFired ? "text-sa-red" : "text-sa-muted")}>
-          {open ? ticketStatusLabel(ticket) : "Abgeschlossen"}
+          {open ? ticketStatusLabel(ticket, lang) : t("Abgeschlossen", "Closed")}
         </span>
       </div>
 
@@ -57,62 +63,71 @@ export function TicketCard({ ticket }: { ticket: Ticket }) {
           <div className="mt-6">
             <KeyValue
               rows={[
-                { label: "Grund", value: ticket.escalationReason },
+                { label: t("Grund", "Reason"), value: localizeTicketText(ticket.escalationReason, lang) },
                 {
-                  label: "Zuständig",
+                  label: t("Zuständig", "Responsible"),
                   value: (
                     <>
-                      {TEAM_LABEL[ticket.responsibleTeam]}
-                      {pending && <span className="text-sa-muted"> · bleibt bis zur Annahme zuständig</span>}
+                      {teamLabel(ticket.responsibleTeam, lang)}
+                      {pending && <span className="text-sa-muted"> · {t("bleibt bis zur Annahme zuständig", "stays responsible until accepted")}</span>}
                     </>
                   ),
                 },
                 {
-                  label: "Übergabe",
+                  label: t("Übergabe", "Handover"),
                   hidden: !ticket.handover,
                   value: ticket.handover?.acceptedAt ? (
                     <>
-                      {TEAM_LABEL[ticket.handover.to]} hat {at(ticket.handover.acceptedAt)} übernommen
+                      {t(
+                        `${teamLabel(ticket.handover.to, lang)} hat ${at(ticket.handover.acceptedAt)} übernommen`,
+                        `${teamLabel(ticket.handover.to, lang)} took over at ${at(ticket.handover.acceptedAt)}`,
+                      )}
                     </>
                   ) : (
                     <span className={cn(ticket.handover && now > ticket.handover.acceptBy && "text-sa-red")}>
-                      An {ticket.handover && TEAM_LABEL[ticket.handover.to]} angefragt · Annahme bis {ticket.handover && at(ticket.handover.acceptBy)}
+                      {t(
+                        `An ${ticket.handover && teamLabel(ticket.handover.to, lang)} angefragt · Annahme bis ${ticket.handover && at(ticket.handover.acceptBy)}`,
+                        `Requested from ${ticket.handover && teamLabel(ticket.handover.to, lang)} · Accept by ${ticket.handover && at(ticket.handover.acceptBy)}`,
+                      )}
                     </span>
                   ),
                 },
                 {
-                  label: "Eskalation",
+                  label: t("Eskalation", "Escalation"),
                   hidden: !rule,
                   value: rule && (
                     <span className="flex flex-wrap items-center gap-2">
                       {ruleFired
-                        ? `${TEAM_LABEL[rule.recipient]} informiert (einmalig, Verantwortung unverändert)`
-                        : `Ohne Übernahme → ${TEAM_LABEL[rule.recipient]}`}
-                      {rule.isProposal && <MonoLabel className="rounded-full bg-sa-chip px-2 py-0.5">Regelvorschlag</MonoLabel>}
+                        ? t(
+                            `${teamLabel(rule.recipient, lang)} informiert (einmalig, Verantwortung unverändert)`,
+                            `${teamLabel(rule.recipient, lang)} notified (once, ownership unchanged)`,
+                          )
+                        : t(`Ohne Übernahme → ${teamLabel(rule.recipient, lang)}`, `If unaccepted → ${teamLabel(rule.recipient, lang)}`)}
+                      {rule.isProposal && <MonoLabel className="rounded-full bg-sa-chip px-2 py-0.5">{t("Regelvorschlag", "Proposed rule")}</MonoLabel>}
                     </span>
                   ),
                 },
                 {
-                  label: "Gastkontakt",
+                  label: t("Gastkontakt", "Guest contact"),
                   value: (
                     <>
-                      {TEAM_LABEL[ticket.guestContactTeam]}, parallel
-                      {ticket.guestInformedAt && <span className="text-sa-muted"> · über Behebung informiert</span>}
+                      {teamLabel(ticket.guestContactTeam, lang)}, {t("parallel", "in parallel")}
+                      {ticket.guestInformedAt && <span className="text-sa-muted"> · {t("über Behebung informiert", "informed of resolution")}</span>}
                     </>
                   ),
                 },
                 {
-                  label: "Technik",
+                  label: t("Technik", "Technician"),
                   value: ticket.technicianOrderedAt ? (
                     <>
-                      Beauftragt {at(ticket.technicianOrderedAt)}
-                      <span className="text-sa-muted"> · Arbeitsauftrag, kein Teamwechsel</span>
+                      {t("Beauftragt", "Dispatched")} {at(ticket.technicianOrderedAt)}
+                      <span className="text-sa-muted"> · {t("Arbeitsauftrag, kein Teamwechsel", "work order, no team change")}</span>
                     </>
                   ) : (
-                    <span className="text-sa-muted">Nicht beauftragt</span>
+                    <span className="text-sa-muted">{t("Nicht beauftragt", "Not dispatched")}</span>
                   ),
                 },
-                { label: "Nächster Schritt", value: ticket.nextAction },
+                { label: t("Nächster Schritt", "Next step"), value: localizeTicketText(ticket.nextAction, lang) },
               ]}
             />
           </div>
@@ -123,32 +138,32 @@ export function TicketCard({ ticket }: { ticket: Ticket }) {
             <div className="ml-auto flex flex-wrap gap-2">
               {pending && (
                 <Button variant="ghost" onClick={() => act("accept")}>
-                  Übernahme bestätigen
+                  {t("Übernahme bestätigen", "Confirm handover")}
                 </Button>
               )}
               {(ticket.stage === "einsatz" || ticket.stage === "pruefung") && (
                 <>
                   <Button variant="ghost" onClick={() => dispatch({ type: "controlTest", ticketId: ticket.id, ok: true })}>
-                    Test ok
+                    {t("Test ok", "Test passed")}
                   </Button>
                   <Button variant="ghost" onClick={() => dispatch({ type: "controlTest", ticketId: ticket.id, ok: false })}>
-                    Test fehlgeschlagen
+                    {t("Test fehlgeschlagen", "Test failed")}
                   </Button>
                 </>
               )}
               {ticket.stage === "pruefung" && !ticket.guestInformedAt && (
                 <Button variant="ghost" onClick={() => act("guestInformed")}>
-                  Gast informiert
+                  {t("Gast informiert", "Guest informed")}
                 </Button>
               )}
               {ticket.stage === "pruefung" ? (
                 <Button disabled={blockers.length > 0} title={blockers.join(" · ")} onClick={() => act("close")}>
-                  Abschließen <Check className="size-3.5" />
+                  {t("Abschließen", "Close")} <Check className="size-3.5" />
                 </Button>
               ) : (
                 !ticket.technicianOrderedAt && (
                   <Button onClick={() => act("technician")}>
-                    Technik beauftragen <ArrowRight className="size-3.5" />
+                    {t("Technik beauftragen", "Dispatch technician")} <ArrowRight className="size-3.5" />
                   </Button>
                 )
               )}
@@ -158,7 +173,9 @@ export function TicketCard({ ticket }: { ticket: Ticket }) {
       )}
 
       <button type="button" onClick={() => setShowLog((v) => !v)} className="mt-5 text-[13px] text-sa-muted hover:text-sa-ink">
-        {showLog ? "Verlauf ausblenden" : `Verlauf anzeigen (${ticket.events.length})`}
+        {showLog
+          ? t("Verlauf ausblenden", "Hide timeline")
+          : t(`Verlauf anzeigen (${ticket.events.length})`, `Show timeline (${ticket.events.length})`)}
       </button>
       {showLog && (
         <ol className="mt-3 grid gap-2 text-[13px]">
@@ -166,8 +183,8 @@ export function TicketCard({ ticket }: { ticket: Ticket }) {
             <li key={`${e.at}-${i}`} className="grid grid-cols-[132px_1fr] gap-6">
               <span className="text-sa-muted">{at(e.at)}</span>
               <span>
-                {e.text}
-                {e.team && <span className="text-sa-muted"> · {TEAM_LABEL[e.team]}</span>}
+                {localizeTicketText(e.text, lang)}
+                {e.team && <span className="text-sa-muted"> · {teamLabel(e.team, lang)}</span>}
               </span>
             </li>
           ))}
@@ -178,9 +195,10 @@ export function TicketCard({ ticket }: { ticket: Ticket }) {
 }
 
 function ControlTests({ passed }: { passed: number }) {
+  const { t } = useI18n();
   return (
     <span className="flex items-center gap-2 text-[13px] text-sa-muted">
-      Kontrolltests
+      {t("Kontrolltests", "Control tests")}
       {Array.from({ length: CONTROL_TESTS_REQUIRED }, (_, i) => (
         <span key={i} className={cn("size-2 rounded-full", i < passed ? "bg-sa-green" : "bg-sa-chip")} />
       ))}
@@ -192,6 +210,7 @@ function ControlTests({ passed }: { passed: number }) {
 }
 
 function Stepper({ stage }: { stage: TicketStage }) {
+  const { lang } = useI18n();
   const current = STEPS.indexOf(stage);
   return (
     <ol className="flex items-center gap-2 text-[13px]">
@@ -200,7 +219,7 @@ function Stepper({ stage }: { stage: TicketStage }) {
           {i > 0 && <span className={cn("h-px w-5", i <= current ? "bg-sa-ink" : "bg-sa-line")} />}
           <span className={cn(i === current ? "text-sa-ink" : i < current ? "text-sa-ink/60" : "text-sa-muted/60")}>
             {i < current && <Check className="mr-1 inline size-3" />}
-            {STAGE_LABEL[s]}
+            {stageLabel(s, lang)}
           </span>
         </li>
       ))}

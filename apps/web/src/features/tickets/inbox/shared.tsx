@@ -1,5 +1,6 @@
 import { cn } from "@my-better-t-app/ui/lib/utils";
 
+import { localizeTicketText, type Language } from "@/domain/i18n";
 import type { GuestMessage, Priority, Ticket, TicketEvent } from "@/domain/types";
 
 const PRIORITY_DOT: Record<Priority, string> = {
@@ -13,8 +14,14 @@ export function PriorityDot({ priority, className }: { priority: Priority; class
 }
 
 /** Ereignisse wie "hat das Ticket übernommen" lesen sich mit vorangestellter Person. */
-export function eventSentence(e: TicketEvent) {
-  return e.by && e.text.startsWith("hat ") ? `${e.by} ${e.text}` : e.text;
+export function eventSentence(e: TicketEvent, lang: Language = "de") {
+  const text = localizeTicketText(e.text, lang);
+  const startsWithVerb =
+    e.text.startsWith("hat ") ||
+    text.startsWith("took ") ||
+    text.startsWith("assigned ") ||
+    text.startsWith("confirmed ");
+  return e.by && startsWithVerb ? `${e.by} ${text}` : text;
 }
 
 export type FeedItem = { kind: "event"; at: number; event: TicketEvent } | { kind: "message"; at: number; message: GuestMessage };
@@ -27,7 +34,7 @@ export function feedFor(ticket: Ticket, messages: GuestMessage[]): FeedItem[] {
   ].sort((a, b) => a.at - b.at);
 }
 
-export function latestActivity(ticket: Ticket, messages: GuestMessage[]) {
+export function latestActivity(ticket: Ticket, messages: GuestMessage[], lang: Language = "de") {
   const last = feedFor(ticket, messages).at(-1)!;
-  return { ...last, text: last.kind === "message" ? last.message.body : eventSentence(last.event) };
+  return { ...last, text: last.kind === "message" ? last.message.body : eventSentence(last.event, lang) };
 }

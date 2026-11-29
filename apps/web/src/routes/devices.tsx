@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import { LiveLoader } from "@/components/loader";
 import { useNow, type UnitRow } from "@/domain/live";
+import { useI18n } from "@/domain/store";
 import { AddApartmentDialog } from "@/features/apartments/add-apartment-form";
 import { SensorCard } from "@/features/devices/sensor-card";
 import { UnitSelect } from "@/features/devices/unit-select";
@@ -30,6 +31,7 @@ export const Route = createFileRoute("/devices")({
 });
 
 function RegisterForm({ units }: { units: UnitRow[] | undefined }) {
+  const { t } = useI18n();
   const register = useMutation(api.sensors.register);
   const [name, setName] = useState("");
   const [unitExternalId, setUnitExternalId] = useState<string>();
@@ -40,11 +42,16 @@ function RegisterForm({ units }: { units: UnitRow[] | undefined }) {
     setBusy(true);
     try {
       await register({ name, unitExternalId });
-      toast.success(`${name.trim()} registriert. URL kopieren und auf das Gerät spielen.`);
+      toast.success(
+        t(
+          `${name.trim()} registriert. URL kopieren und auf das Gerät spielen.`,
+          `${name.trim()} registered. Copy the URL and flash it onto the device.`,
+        ),
+      );
       setName("");
       setUnitExternalId(undefined);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Registrieren fehlgeschlagen");
+      toast.error(error instanceof Error ? error.message : t("Registrieren fehlgeschlagen", "Registration failed"));
     } finally {
       setBusy(false);
     }
@@ -56,13 +63,13 @@ function RegisterForm({ units }: { units: UnitRow[] | undefined }) {
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Gerätename, z. B. ESP Lindenhof Loft 31"
+          placeholder={t("Gerätename, z. B. ESP Lindenhof Loft 31", "Device name, e.g. ESP Lindenhof Loft 31")}
           maxLength={80}
           className="min-w-0 flex-1 rounded-full border border-sa-line bg-sa-bg px-4 py-2 text-[14px] outline-none focus:border-sa-ink/40"
         />
         <UnitSelect units={units} value={unitExternalId} onChange={setUnitExternalId} className="w-[300px]" />
         <Button type="submit" disabled={busy || !name.trim()}>
-          Gerät registrieren
+          {t("Gerät registrieren", "Register device")}
         </Button>
       </form>
     </Card>
@@ -80,6 +87,7 @@ function DiscoveredSensorRow({
   units: UnitRow[] | undefined;
   onAddApartment: (onCreated: (unitExternalId: string) => void) => void;
 }) {
+  const { t } = useI18n();
   const addNearby = useMutation(api.sensors.foundNearby);
   const assign = useMutation(api.sensors.assign);
   const [draftUnit, setDraftUnit] = useState<string | undefined | null>(null);
@@ -98,7 +106,11 @@ function DiscoveredSensorRow({
       if (!existing) {
         await addNearby({ ...hit, unitExternalId: selectedUnit });
         setDraftUnit(null);
-        toast.success(selectedUnit ? `${displayName} hinzugefügt und Wohnung zugeordnet` : `${displayName} zur Datenbank hinzugefügt`);
+        toast.success(
+          selectedUnit
+            ? t(`${displayName} hinzugefügt und Wohnung zugeordnet`, `${displayName} added and assigned to apartment`)
+            : t(`${displayName} zur Datenbank hinzugefügt`, `${displayName} added to database`),
+        );
       } else {
         if (needsFirmwareSync) await addNearby(hit);
         if (!unchanged) await assign({ sensorId: existing._id, unitExternalId: selectedUnit });
@@ -106,33 +118,33 @@ function DiscoveredSensorRow({
         toast.success(
           !unchanged
             ? selectedUnit
-              ? `${displayName} zur Wohnung hinzugefügt`
-              : "Zuordnung entfernt"
-            : `${displayName} aktualisiert`,
+              ? t(`${displayName} zur Wohnung hinzugefügt`, `${displayName} assigned to apartment`)
+              : t("Zuordnung entfernt", "Assignment removed")
+            : t(`${displayName} aktualisiert`, `${displayName} updated`),
         );
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Speichern fehlgeschlagen");
+      toast.error(error instanceof Error ? error.message : t("Speichern fehlgeschlagen", "Failed to save"));
     } finally {
       setSaving(false);
     }
   };
 
   const buttonLabel = saving
-    ? "Speichert …"
+    ? t("Speichert …", "Saving …")
     : !existing
       ? selectedUnit
-        ? "Hinzufügen & zuordnen"
-        : "Zur Datenbank hinzufügen"
+        ? t("Hinzufügen & zuordnen", "Add & assign")
+        : t("Zur Datenbank hinzufügen", "Add to database")
       : needsFirmwareSync && unchanged
-        ? "Mit Cloud koppeln"
+        ? t("Mit Cloud koppeln", "Pair with cloud")
         : unchanged && existing.unitExternalId
-          ? "Zugeordnet"
+          ? t("Zugeordnet", "Assigned")
           : selectedUnit === undefined && existing.unitExternalId !== undefined
-            ? "Zuordnung entfernen"
+            ? t("Zuordnung entfernen", "Unassign")
             : existing.unitExternalId
-              ? "Wohnung ändern"
-              : "Zu Wohnung hinzufügen";
+              ? t("Wohnung ändern", "Change apartment")
+              : t("Zu Wohnung hinzufügen", "Assign to apartment");
 
   const metrics = [
     hit.lanTemperatureC != null ? `${hit.lanTemperatureC} °C` : null,
@@ -146,7 +158,7 @@ function DiscoveredSensorRow({
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[14px] font-medium">{displayName}</span>
           <MonoLabel className="rounded-full bg-sa-chip px-2 py-0.5">
-            {existing ? "In Datenbank" : "Neu im WLAN"}
+            {existing ? t("In Datenbank", "In database") : t("Neu im WLAN", "New on Wi-Fi")}
           </MonoLabel>
         </div>
         {metrics.length > 0 && <div className="mt-0.5 text-[12px] text-sa-muted">{metrics.join(" · ")}</div>}
@@ -166,7 +178,7 @@ function DiscoveredSensorRow({
             className="py-1.5 text-[13px]"
             onClick={() => onAddApartment((externalId) => setDraftUnit(externalId))}
           >
-            <Plus className="size-3.5" /> Apartment anlegen
+            <Plus className="size-3.5" /> {t("Apartment anlegen", "Create apartment")}
           </Button>
         )}
         <Button type="submit" disabled={saving || (existing !== undefined && unchanged && !needsFirmwareSync)} className="py-1.5 text-[13px]">
@@ -179,7 +191,7 @@ function DiscoveredSensorRow({
             search={{ from: "apartments" }}
             className="text-[13px] text-sa-muted hover:text-sa-ink"
           >
-            Öffnen
+            {t("Öffnen", "Open")}
           </Link>
         )}
       </div>
@@ -196,6 +208,7 @@ function DiscoverSensors({
   units: UnitRow[] | undefined;
   onAddApartment: (onCreated: (unitExternalId: string) => void) => void;
 }) {
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [showCommand, setShowCommand] = useState(false);
@@ -211,19 +224,19 @@ function DiscoverSensors({
     setMessage("");
     try {
       const response = await fetch("/__arbio/discover", { method: "POST", headers: { "X-Arbio-Search": "1" } });
-      if (!response.ok) throw Error("Lokale Suche fehlgeschlagen.");
+      if (!response.ok) throw Error(t("Lokale Suche fehlgeschlagen.", "Local scan failed."));
       const found = (await response.json()) as NearbyHit[];
       setHits(found);
       setMessage(
         found.length === 1
-          ? "1 Gerät im WLAN gefunden."
+          ? t("1 Gerät im WLAN gefunden.", "1 device found on Wi-Fi.")
           : found.length > 1
-            ? `${found.length} Geräte im WLAN gefunden.`
-            : "Keine Arbio-Sensoren im lokalen WLAN gefunden.",
+            ? t(`${found.length} Geräte im WLAN gefunden.`, `${found.length} devices found on Wi-Fi.`)
+            : t("Keine Arbio-Sensoren im lokalen WLAN gefunden.", "No Arbio sensors found on local Wi-Fi."),
       );
     } catch {
       setShowCommand(true);
-      setMessage("Die lokale Suche ist hier nicht erreichbar.");
+      setMessage(t("Die lokale Suche ist hier nicht erreichbar.", "Local scan is not available here."));
     } finally {
       setBusy(false);
     }
@@ -233,7 +246,7 @@ function DiscoverSensors({
     <div className="mb-4 grid gap-3">
       <div className="flex flex-wrap items-center gap-3">
         <Button type="button" disabled={busy} onClick={search}>
-          {busy ? "Suche läuft …" : "Im WLAN suchen"}
+          {busy ? t("Suche läuft …", "Scanning …") : t("Im WLAN suchen", "Scan local Wi-Fi")}
         </Button>
         {message && (
           <p role="status" className="text-sm text-sa-muted">
@@ -256,7 +269,10 @@ function DiscoverSensors({
       )}
       {showCommand && (
         <div className="text-sm text-sa-muted">
-          Auf einem Rechner im Sensor-WLAN im Projektordner ausführen:
+          {t(
+            "Auf einem Rechner im Sensor-WLAN im Projektordner ausführen:",
+            "Run in the project folder on a machine connected to the sensor Wi-Fi:",
+          )}
           <code className="mt-1 block select-all break-all">{command}</code>
         </div>
       )}
@@ -265,6 +281,7 @@ function DiscoverSensors({
 }
 
 function DevicesPage() {
+  const { t } = useI18n();
   const sensors = useQuery(api.sensors.list);
   const units = useQuery(api.units.list);
   const now = useNow();
@@ -282,11 +299,11 @@ function DevicesPage() {
         live
         controls={
           <Button variant="ghost" className="py-1" onClick={() => openAddApartment()}>
-            <Plus className="size-3.5" /> Apartment hinzufügen
+            <Plus className="size-3.5" /> {t("Apartment hinzufügen", "Add apartment")}
           </Button>
         }
-        title="Geräte"
-        subtitle="Arbio-Sensoren finden und einer Wohnung zuordnen."
+        title={t("Geräte", "Devices")}
+        subtitle={t("Arbio-Sensoren finden und einer Wohnung zuordnen.", "Discover Arbio sensors and assign them to an apartment.")}
       />
       <AddApartmentDialog
         open={addingApartment}
@@ -301,7 +318,7 @@ function DevicesPage() {
       {sensors === undefined ? (
         <LiveLoader />
       ) : sensors.length === 0 ? (
-        <p className="text-[14px] text-sa-muted">Noch kein Gerät registriert.</p>
+        <p className="text-[14px] text-sa-muted">{t("Noch kein Gerät registriert.", "No devices registered yet.")}</p>
       ) : (
         <div className="grid gap-4 xl:grid-cols-2">
           {sensors.map((s) => (

@@ -38,8 +38,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { CURRENT_USER, EMPLOYEES, TICKET_GUESTS } from "@/domain/demo-data";
-import { PRIORITY_LABEL, TEAM_LABEL, formatDuration, formatRelativeDay, formatTime } from "@/domain/format";
-import { useApartments, useSensarbio } from "@/domain/store";
+import { formatDuration, formatRelativeDay, formatTime } from "@/domain/format";
+import { cityLabel, localeFor, localizeGuestStay, localizeTicketTitle, priorityLabel, teamLabel, type Language } from "@/domain/i18n";
+import { useApartments, useI18n, useSensarbio } from "@/domain/store";
 import type { Guest, Priority, Ticket, TicketEvent, TicketEventType } from "@/domain/types";
 import {
   CONTROL_TESTS_REQUIRED,
@@ -59,6 +60,7 @@ const ME = CURRENT_USER.name;
 /** Rechte Seite der Inbox: Kopf mit Einstellungen, Verlauf, Antwortfeld. */
 export function TicketConversation({ ticket }: { ticket: Ticket }) {
   const { state } = useSensarbio();
+  const { lang, t } = useI18n();
   const guest = TICKET_GUESTS[ticket.id];
   return (
     <section className="flex min-h-0 min-w-0 flex-col">
@@ -69,7 +71,7 @@ export function TicketConversation({ ticket }: { ticket: Ticket }) {
       ) : (
         <div className="mx-6 mb-5 flex items-center gap-2 rounded-[10px] bg-[#eef5dc] px-4 py-3 text-[13px] text-sa-brand">
           <CircleCheck className="size-4" />
-          Abgeschlossen {formatRelativeDay(ticket.closedAt!, state.now)}
+          {t("Abgeschlossen", "Closed")} {formatRelativeDay(ticket.closedAt!, state.now, lang)}
         </div>
       )}
     </section>
@@ -80,26 +82,48 @@ export function TicketConversation({ ticket }: { ticket: Ticket }) {
 
 function ConversationHeader({ ticket, guest }: { ticket: Ticket; guest?: Guest }) {
   const { state, dispatch } = useSensarbio();
+  const { lang, t } = useI18n();
   const apartment = useApartments().find((a) => a.id === ticket.apartmentId)!;
   const open = isOpen(ticket);
   const pending = handoverPending(ticket);
   const mine = pending && ticket.handover!.to === CURRENT_USER.team;
-  const blockers = closeBlockers(ticket);
+  const blockers = closeBlockers(ticket, lang);
   const act = (type: "accept" | "technician" | "guestInformed" | "close" | "takeOver") => dispatch({ type, ticketId: ticket.id });
 
   const primary = !open
     ? null
     : mine
-      ? { icon: ArrowRightLeft, label: "Übernehmen", onClick: () => act("takeOver"), disabled: false, title: `Übernahme für ${TEAM_LABEL[CURRENT_USER.team]} bestätigen und selbst bearbeiten` }
+      ? {
+          icon: ArrowRightLeft,
+          label: t("Übernehmen", "Take over"),
+          onClick: () => act("takeOver"),
+          disabled: false,
+          title: t(
+            `Übernahme für ${teamLabel(CURRENT_USER.team, lang)} bestätigen und selbst bearbeiten`,
+            `Confirm handover for ${teamLabel(CURRENT_USER.team, lang)} and assign to yourself`,
+          ),
+        }
       : !ticket.technicianOrderedAt && (ticket.stage === "erkannt" || ticket.stage === "diagnose")
-        ? { icon: Wrench, label: "Technik beauftragen", onClick: () => act("technician"), disabled: false, title: "Arbeitsauftrag, kein Teamwechsel" }
-        : { icon: Check, label: "Abschließen", onClick: () => act("close"), disabled: blockers.length > 0, title: blockers.join(" · ") };
+        ? {
+            icon: Wrench,
+            label: t("Technik beauftragen", "Dispatch technician"),
+            onClick: () => act("technician"),
+            disabled: false,
+            title: t("Arbeitsauftrag, kein Teamwechsel", "Work order, no team change"),
+          }
+        : {
+            icon: Check,
+            label: t("Abschließen", "Close"),
+            onClick: () => act("close"),
+            disabled: blockers.length > 0,
+            title: blockers.join(" · "),
+          };
 
   return (
     <div className="border-b border-sa-line px-6 pt-4 pb-3.5">
       <div className="flex items-center gap-3">
         <h2 className="truncate text-[18px] font-semibold tracking-tight">
-          {ticket.title} <span className="font-normal text-sa-muted/80">#{ticket.id}</span>
+          {localizeTicketTitle(ticket.title, lang)} <span className="font-normal text-sa-muted/80">#{ticket.id}</span>
         </h2>
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           {primary && (
@@ -132,8 +156,8 @@ function ConversationHeader({ ticket, guest }: { ticket: Ticket; guest?: Guest }
         >
           {apartment.name}
         </Link>
-        <Sep /> {apartment.city}
-        {guest && <> · {guest.stay}</>}
+        <Sep /> {cityLabel(apartment.city, lang)}
+        {guest && <> · {localizeGuestStay(guest.stay, lang)}</>}
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -155,7 +179,7 @@ function ConversationHeader({ ticket, guest }: { ticket: Ticket; guest?: Guest }
                 apartment.condition.tone === "bad" && "border-transparent bg-sa-red-soft text-[#a63c31] hover:border-transparent hover:bg-sa-red-soft/70",
                 apartment.condition.tone === "warn" && "border-transparent bg-sa-amber-soft text-[#8a6419] hover:border-transparent hover:bg-sa-amber-soft/70",
               )}
-              title={`${apartment.condition.detail} · Messungen im Apartment ansehen`}
+              title={`${apartment.condition.detail} · ${t("Messungen im Apartment ansehen", "View readings in apartment")}`}
             >
               <Wifi className="size-[15px]" />
               {apartment.condition.label}
@@ -189,35 +213,49 @@ function Chip({ className, title, children }: { className?: string; title?: stri
 
 /** Nächste automatische Regel: wann sie greift und an wen. */
 function WorkflowChip({ ticket, now }: { ticket: Ticket; now: number }) {
-  const wf = nextWorkflow(ticket);
+  const { lang, t } = useI18n();
+  const wf = nextWorkflow(ticket, lang);
   if (!wf) return null;
-  const target = TEAM_LABEL[ticket.handover!.to];
+  const target = teamLabel(ticket.handover!.to, lang);
+  const owner = teamLabel(ticket.responsibleTeam, lang);
   const title = wf.fired
-    ? `${target} hat nicht bis ${formatTime(wf.at)} übernommen. ${TEAM_LABEL[ticket.responsibleTeam]} bleibt zuständig.`
-    : `Übernimmt ${target} nicht bis ${formatTime(wf.at)}, wird die Leitung automatisch informiert. ${TEAM_LABEL[ticket.responsibleTeam]} bleibt zuständig.${wf.isProposal ? " (Regelvorschlag)" : ""}`;
+    ? t(
+        `${target} hat nicht bis ${formatTime(wf.at, lang)} übernommen. ${owner} bleibt zuständig.`,
+        `${target} did not take over by ${formatTime(wf.at, lang)}. ${owner} remains responsible.`,
+      )
+    : t(
+        `Übernimmt ${target} nicht bis ${formatTime(wf.at, lang)}, wird die Leitung automatisch informiert. ${owner} bleibt zuständig.${wf.isProposal ? " (Regelvorschlag)" : ""}`,
+        `If ${target} does not take over by ${formatTime(wf.at, lang)}, leadership is notified automatically. ${owner} remains responsible.${wf.isProposal ? " (Proposed rule)" : ""}`,
+      );
   return (
     <Chip
       className={wf.fired ? "border-transparent bg-sa-red-soft text-[#a63c31]" : "border-transparent bg-[#eef5dc] text-sa-brand"}
       title={title}
     >
       <Zap className="size-[15px]" />
-      {formatTime(wf.at)} {wf.label}
-      {!wf.fired && <span className="opacity-60">· in {formatDuration(wf.at - now)}</span>}
+      {formatTime(wf.at, lang)} {wf.label}
+      {!wf.fired && <span className="opacity-60">· in {formatDuration(wf.at - now, lang)}</span>}
     </Chip>
   );
 }
 
 function DueChip({ ticket, now }: { ticket: Ticket; now: number }) {
+  const { lang, t } = useI18n();
   const overdue = now > ticket.dueAt;
-  const remaining = overdue ? `${formatDuration(now - ticket.dueAt)} überfällig` : `noch ${formatDuration(ticket.dueAt - now)}`;
+  const remaining = overdue
+    ? t(`${formatDuration(now - ticket.dueAt, lang)} überfällig`, `${formatDuration(now - ticket.dueAt, lang)} overdue`)
+    : t(`noch ${formatDuration(ticket.dueAt - now, lang)}`, `${formatDuration(ticket.dueAt - now, lang)} left`);
   return (
     <Chip
       className={overdue ? "border-transparent bg-sa-red-soft text-[#a63c31]" : "text-sa-ink/75"}
-      title={`Behebung bis ${formatRelativeDay(ticket.dueAt, now)}, ${remaining}. Neue Messungen verschieben die Frist nicht.`}
+      title={t(
+        `Behebung bis ${formatRelativeDay(ticket.dueAt, now, lang)}, ${remaining}. Neue Messungen verschieben die Frist nicht.`,
+        `Resolve by ${formatRelativeDay(ticket.dueAt, now, lang)}, ${remaining}. New readings do not reset the deadline.`,
+      )}
     >
       <Clock className="size-[15px]" />
-      Frist {formatRelativeDay(ticket.dueAt, now)}
-      {overdue && <span>· überfällig</span>}
+      {t("Frist", "Due")} {formatRelativeDay(ticket.dueAt, now, lang)}
+      {overdue && <span>· {t("überfällig", "overdue")}</span>}
     </Chip>
   );
 }
@@ -263,6 +301,7 @@ function Selected({ on }: { on: boolean }) {
 
 function TeamMenu({ ticket, disabled }: { ticket: Ticket; disabled: boolean }) {
   const { dispatch } = useSensarbio();
+  const { lang, t } = useI18n();
   const pendingTo = handoverPending(ticket) ? ticket.handover!.to : undefined;
   return (
     <MenuChip
@@ -273,23 +312,26 @@ function TeamMenu({ ticket, disabled }: { ticket: Ticket; disabled: boolean }) {
           {OWNER_TEAMS.map((team) => (
             <DropdownMenuItem key={team} className={ITEM} onClick={() => dispatch({ type: "team", ticketId: ticket.id, team })}>
               <Users className="size-4 text-sa-muted" />
-              {TEAM_LABEL[team]}
-              {team === pendingTo && <span className="ml-auto pl-3 text-[11.5px] text-sa-muted">angefragt</span>}
+              {teamLabel(team, lang)}
+              {team === pendingTo && <span className="ml-auto pl-3 text-[11.5px] text-sa-muted">{t("angefragt", "requested")}</span>}
               {team !== pendingTo && <Selected on={team === ticket.responsibleTeam} />}
             </DropdownMenuItem>
           ))}
           <p className="max-w-64 px-2.5 pt-1.5 pb-2 text-[11.5px] leading-snug text-sa-muted">
-            Anderes Team = Übergabe anfragen. Bis zur Annahme bleibt {TEAM_LABEL[ticket.responsibleTeam]} zuständig.
+            {t(
+              `Anderes Team = Übergabe anfragen. Bis zur Annahme bleibt ${teamLabel(ticket.responsibleTeam, lang)} zuständig.`,
+              `Different team = request handover. ${teamLabel(ticket.responsibleTeam, lang)} stays responsible until accepted.`,
+            )}
           </p>
         </DropdownMenuGroup>
       }
     >
       <Users className="size-[15px]" />
-      {TEAM_LABEL[ticket.responsibleTeam]}
+      {teamLabel(ticket.responsibleTeam, lang)}
       {pendingTo && (
         <span className="flex items-center gap-1 text-sa-muted">
           <ArrowRight className="size-3" />
-          {TEAM_LABEL[pendingTo]}
+          {teamLabel(pendingTo, lang)}
         </span>
       )}
     </MenuChip>
@@ -298,6 +340,7 @@ function TeamMenu({ ticket, disabled }: { ticket: Ticket; disabled: boolean }) {
 
 function AssigneeMenu({ ticket, disabled }: { ticket: Ticket; disabled: boolean }) {
   const { dispatch } = useSensarbio();
+  const { lang, t } = useI18n();
   const members = EMPLOYEES.filter((e) => e.team === ticket.responsibleTeam);
   const set = (assignee?: string) => dispatch({ type: "assign", ticketId: ticket.id, assignee });
   const canTake = members.some((m) => m.name === ME) && ticket.assignee !== ME;
@@ -311,13 +354,13 @@ function AssigneeMenu({ ticket, disabled }: { ticket: Ticket; disabled: boolean 
             <>
               <DropdownMenuItem className={ITEM} onClick={() => set(ME)}>
                 <Avatar name={ME} />
-                Mir zuweisen
+                {t("Mir zuweisen", "Assign to me")}
               </DropdownMenuItem>
               <DropdownMenuSeparator className="mx-1 my-1 bg-sa-line" />
             </>
           )}
           <DropdownMenuGroup>
-            <DropdownMenuLabel className={LABEL}>{TEAM_LABEL[ticket.responsibleTeam]}</DropdownMenuLabel>
+            <DropdownMenuLabel className={LABEL}>{teamLabel(ticket.responsibleTeam, lang)}</DropdownMenuLabel>
             {members.map((m) => (
               <DropdownMenuItem key={m.name} className={ITEM} onClick={() => set(m.name)}>
                 <Avatar name={m.name} />
@@ -328,7 +371,7 @@ function AssigneeMenu({ ticket, disabled }: { ticket: Ticket; disabled: boolean 
             <DropdownMenuItem className={ITEM} onClick={() => set(undefined)}>
               <Avatar />
               <span>
-                Niemand <span className="text-sa-muted">· Team bleibt zuständig</span>
+                {t("Niemand", "Unassigned")} <span className="text-sa-muted">· {t("Team bleibt zuständig", "team stays responsible")}</span>
               </span>
               <Selected on={!ticket.assignee} />
             </DropdownMenuItem>
@@ -344,28 +387,32 @@ function AssigneeMenu({ ticket, disabled }: { ticket: Ticket; disabled: boolean 
       ) : (
         <>
           <User className="size-[15px]" />
-          Zuweisen
+          {t("Zuweisen", "Assign")}
         </>
       )}
     </MenuChip>
   );
 }
 
-const RESPONSE: Record<Priority, string> = { P1: "sofort", P2: "2 Std.", P3: "gleicher Tag" };
+const RESPONSE: Record<Language, Record<Priority, string>> = {
+  de: { P1: "sofort", P2: "2 Std.", P3: "gleicher Tag" },
+  en: { P1: "immediate", P2: "2h", P3: "same day" },
+};
 
 function PriorityMenu({ ticket, disabled }: { ticket: Ticket; disabled: boolean }) {
   const { dispatch } = useSensarbio();
+  const { lang, t } = useI18n();
   return (
     <MenuChip
       disabled={disabled}
       menu={
         <DropdownMenuGroup>
-          <DropdownMenuLabel className={LABEL}>Priorität · Reaktion</DropdownMenuLabel>
+          <DropdownMenuLabel className={LABEL}>{t("Priorität · Reaktion", "Priority · Response")}</DropdownMenuLabel>
           {(["P1", "P2", "P3"] as const).map((p) => (
             <DropdownMenuItem key={p} className={ITEM} onClick={() => dispatch({ type: "priority", ticketId: ticket.id, priority: p })}>
               <PriorityDot priority={p} />
-              {PRIORITY_LABEL[p]}
-              <span className="ml-auto pl-4 text-[11.5px] text-sa-muted">{RESPONSE[p]}</span>
+              {priorityLabel(p, lang)}
+              <span className="ml-auto pl-4 text-[11.5px] text-sa-muted">{RESPONSE[lang][p]}</span>
               <Check className={cn("size-4 text-sa-brand", ticket.priority !== p && "invisible")} />
             </DropdownMenuItem>
           ))}
@@ -373,21 +420,22 @@ function PriorityMenu({ ticket, disabled }: { ticket: Ticket; disabled: boolean 
       }
     >
       <PriorityDot priority={ticket.priority} />
-      {PRIORITY_LABEL[ticket.priority]}
+      {priorityLabel(ticket.priority, lang)}
     </MenuChip>
   );
 }
 
 function MoreMenu({ ticket }: { ticket: Ticket }) {
   const { dispatch } = useSensarbio();
+  const { lang, t } = useI18n();
   const id = ticket.id;
   const testing = ticket.stage === "einsatz" || ticket.stage === "pruefung";
-  const blockers = closeBlockers(ticket);
+  const blockers = closeBlockers(ticket, lang);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
         className="grid size-8 cursor-pointer place-items-center rounded-lg text-sa-muted hover:bg-sa-bg hover:text-sa-ink data-popup-open:bg-sa-bg"
-        title="Weitere Aktionen"
+        title={t("Weitere Aktionen", "More actions")}
       >
         <MoreHorizontal className="size-4" />
       </DropdownMenuTrigger>
@@ -395,38 +443,38 @@ function MoreMenu({ ticket }: { ticket: Ticket }) {
         {handoverPending(ticket) && (
           <DropdownMenuItem className={ITEM} onClick={() => dispatch({ type: "accept", ticketId: id })}>
             <ArrowRightLeft className="size-4 text-sa-muted" />
-            Übernahme für {TEAM_LABEL[ticket.handover!.to]} bestätigen
+            {t(`Übernahme für ${teamLabel(ticket.handover!.to, lang)} bestätigen`, `Confirm handover for ${teamLabel(ticket.handover!.to, lang)}`)}
           </DropdownMenuItem>
         )}
         {!ticket.technicianOrderedAt && (
           <DropdownMenuItem className={ITEM} onClick={() => dispatch({ type: "technician", ticketId: id })}>
             <Wrench className="size-4 text-sa-muted" />
-            Technik beauftragen
+            {t("Technik beauftragen", "Dispatch technician")}
           </DropdownMenuItem>
         )}
         {testing && (
           <>
             <DropdownMenuItem className={ITEM} onClick={() => dispatch({ type: "controlTest", ticketId: id, ok: true })}>
               <CircleCheck className="size-4 text-sa-muted" />
-              Kontrolltest ok erfassen
+              {t("Kontrolltest ok erfassen", "Record control test passed")}
             </DropdownMenuItem>
             <DropdownMenuItem className={ITEM} onClick={() => dispatch({ type: "controlTest", ticketId: id, ok: false })}>
               <Activity className="size-4 text-sa-muted" />
-              Kontrolltest fehlgeschlagen
+              {t("Kontrolltest fehlgeschlagen", "Record control test failed")}
             </DropdownMenuItem>
           </>
         )}
         {!ticket.guestInformedAt && (
           <DropdownMenuItem className={ITEM} onClick={() => dispatch({ type: "guestInformed", ticketId: id })}>
             <MessageCircle className="size-4 text-sa-muted" />
-            Gast über Behebung informiert
+            {t("Gast über Behebung informiert", "Guest informed of resolution")}
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator className="mx-1 my-1 bg-sa-line" />
         <DropdownMenuItem className={ITEM} disabled={blockers.length > 0} onClick={() => dispatch({ type: "close", ticketId: id })}>
           <Check className="size-4 text-sa-muted" />
           <span>
-            Abschließen
+            {t("Abschließen", "Close")}
             {blockers.length > 0 && <span className="block text-[11.5px] text-sa-muted">{blockers.join(" · ")}</span>}
           </span>
         </DropdownMenuItem>
@@ -454,6 +502,7 @@ const EVENT_ICON: Record<TicketEventType, LucideIcon> = {
 
 function Feed({ ticket, guest }: { ticket: Ticket; guest?: Guest }) {
   const { state } = useSensarbio();
+  const { t } = useI18n();
   const [showOlder, setShowOlder] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const items = feedFor(ticket, state.messages);
@@ -477,7 +526,9 @@ function Feed({ ticket, guest }: { ticket: Ticket; guest?: Guest }) {
             onClick={() => setShowOlder((v) => !v)}
             className="mx-auto mt-1.5 block rounded-[7px] px-2.5 py-1 text-[12px] text-sa-muted hover:bg-sa-bg hover:text-sa-ink"
           >
-            {showOlder ? "Frühere Einträge ausblenden" : `${older.length} frühere Einträge anzeigen`}
+            {showOlder
+              ? t("Frühere Einträge ausblenden", "Hide earlier entries")
+              : t(`${older.length} frühere Einträge anzeigen`, `Show ${older.length} earlier entries`)}
           </button>
         )}
         {shown.map((item, i) => {
@@ -497,10 +548,11 @@ function Feed({ ticket, guest }: { ticket: Ticket; guest?: Guest }) {
 }
 
 function DayDivider({ at, today }: { at: number; today: string }) {
+  const { lang, t } = useI18n();
   const label =
     new Date(at).toDateString() === today
-      ? "Heute"
-      : new Intl.DateTimeFormat("de-DE", { weekday: "short", day: "numeric", month: "long" }).format(at);
+      ? t("Heute", "Today")
+      : new Intl.DateTimeFormat(localeFor(lang), { weekday: "short", day: "numeric", month: "long" }).format(at);
   return (
     <div className="my-4 flex items-center gap-3 text-[11.5px] text-sa-muted/80 before:h-px before:flex-1 before:bg-sa-line after:h-px after:flex-1 after:bg-sa-line">
       {label}
@@ -509,6 +561,7 @@ function DayDivider({ at, today }: { at: number; today: string }) {
 }
 
 function FeedEntry({ item, guest }: { item: FeedItem; guest?: Guest }) {
+  const { lang, t } = useI18n();
   if (item.kind === "event") {
     return item.event.type === "notiz" ? <Note event={item.event} /> : <EventLine event={item.event} />;
   }
@@ -519,7 +572,7 @@ function FeedEntry({ item, guest }: { item: FeedItem; guest?: Guest }) {
         <Avatar name={guest?.name} />
         <div className="min-w-0">
           <Meta>
-            <b className="font-medium text-sa-ink">{guest?.name}</b> {formatTime(m.at)}
+            <b className="font-medium text-sa-ink">{guest?.name}</b> {formatTime(m.at, lang)}
           </Meta>
           <div className="max-w-[640px] rounded-[14px] rounded-bl-[4px] bg-sa-bg px-[13px] py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap">
             {m.body}
@@ -534,12 +587,12 @@ function FeedEntry({ item, guest }: { item: FeedItem; guest?: Guest }) {
       <Meta>
         {auto ? (
           <>
-            <Zap className="size-3" /> Automatisch
+            <Zap className="size-3" /> {t("Automatisch", "Automatic")}
           </>
         ) : (
           <b className="font-medium text-sa-ink">{m.by}</b>
         )}{" "}
-        {formatTime(m.at)}
+        {formatTime(m.at, lang)}
       </Meta>
       <div
         className={cn(
@@ -558,8 +611,9 @@ function Meta({ children }: { children: ReactNode }) {
 }
 
 function EventLine({ event }: { event: TicketEvent }) {
+  const { lang } = useI18n();
   const Icon = EVENT_ICON[event.type];
-  const sentence = eventSentence(event);
+  const sentence = eventSentence(event, lang);
   const leadsWithName = !!event.by && sentence.startsWith(event.by);
   return (
     <div className="mt-2.5 ml-0.5 flex items-start gap-2 text-[12px] leading-[22px] text-sa-muted">
@@ -584,18 +638,19 @@ function EventLine({ event }: { event: TicketEvent }) {
             {event.by && <span> · {event.by}</span>}
           </>
         )}
-        <span className="ml-1.5 text-sa-muted/70">{formatTime(event.at)}</span>
+        <span className="ml-1.5 text-sa-muted/70">{formatTime(event.at, lang)}</span>
       </span>
     </div>
   );
 }
 
 function Note({ event }: { event: TicketEvent }) {
+  const { lang, t } = useI18n();
   return (
     <div className="mt-3.5 ml-8 rounded-xl bg-sa-amber-soft px-[13px] py-2.5 text-[13.5px] leading-relaxed">
       <div className="mb-1 flex items-center gap-1.5 text-[11.5px] text-[#9a7a3c]">
         <Lock className="size-3" />
-        <b className="font-medium">{event.by}</b> · Interne Notiz · {formatTime(event.at)}
+        <b className="font-medium">{event.by}</b> · {t("Interne Notiz", "Internal note")} · {formatTime(event.at, lang)}
       </div>
       <div className="whitespace-pre-wrap">{event.text}</div>
     </div>
@@ -606,6 +661,7 @@ function Note({ event }: { event: TicketEvent }) {
 
 function Composer({ ticket, guest }: { ticket: Ticket; guest?: Guest }) {
   const { dispatch, speechLanguage } = useSensarbio();
+  const { t } = useI18n();
   const transcribe = useAction(api.speech.transcribe);
   const [mode, setMode] = useState<"reply" | "note">(guest ? "reply" : "note");
   const [text, setText] = useState("");
@@ -667,7 +723,7 @@ function Composer({ ticket, guest }: { ticket: Ticket; guest?: Guest }) {
   const startRecording = async () => {
     if (voiceState !== "idle") return;
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      toast.error("Mikrofon-Aufnahme wird in diesem Browser nicht unterstützt.");
+      toast.error(t("Mikrofon-Aufnahme wird in diesem Browser nicht unterstützt.", "Microphone recording is not supported in this browser."));
       return;
     }
 
@@ -706,7 +762,7 @@ function Composer({ ticket, guest }: { ticket: Ticket; guest?: Guest }) {
 
         if (blob.size === 0) {
           setVoiceState("idle");
-          toast.error("Keine Audiodaten aufgenommen.");
+          toast.error(t("Keine Audiodaten aufgenommen.", "No audio recorded."));
           return;
         }
 
@@ -725,7 +781,7 @@ function Composer({ ticket, guest }: { ticket: Ticket; guest?: Guest }) {
             requestAnimationFrame(() => textareaRef.current?.focus());
           }
         } catch (err) {
-          toast.error(err instanceof Error ? err.message : "Spracherkennung fehlgeschlagen.");
+          toast.error(err instanceof Error ? err.message : t("Spracherkennung fehlgeschlagen.", "Speech recognition failed."));
         } finally {
           setVoiceState("idle");
         }
@@ -743,8 +799,8 @@ function Composer({ ticket, guest }: { ticket: Ticket; guest?: Guest }) {
       setVoiceState("idle");
       const msg =
         err instanceof DOMException && err.name === "NotAllowedError"
-          ? "Mikrofon-Zugriff wurde verweigert."
-          : "Mikrofon konnte nicht gestartet werden.";
+          ? t("Mikrofon-Zugriff wurde verweigert.", "Microphone access was denied.")
+          : t("Mikrofon konnte nicht gestartet werden.", "Could not start microphone.");
       toast.error(msg);
     }
   };
@@ -772,10 +828,10 @@ function Composer({ ticket, guest }: { ticket: Ticket; guest?: Guest }) {
       )}
     >
       <div className="flex items-center gap-3.5 px-3.5 pt-2.5 text-[12.5px]">
-        {guest && <ComposerTab on={!note} onClick={() => setMode("reply")} label="Antwort" />}
-        <ComposerTab on={note} onClick={() => setMode("note")} label="Interne Notiz" amber />
+        {guest && <ComposerTab on={!note} onClick={() => setMode("reply")} label={t("Antwort", "Reply")} />}
+        <ComposerTab on={note} onClick={() => setMode("note")} label={t("Interne Notiz", "Internal note")} amber />
         <span className="ml-auto pb-1.5 text-[11.5px] text-sa-muted">
-          {note ? "nur intern sichtbar" : `an ${guest!.name.split(" ")[0]} · ${guest!.channel}`}
+          {note ? t("nur intern sichtbar", "internal only") : `${t("an", "to")} ${guest!.name.split(" ")[0]} · ${guest!.channel}`}
         </span>
       </div>
       <textarea
@@ -785,7 +841,7 @@ function Composer({ ticket, guest }: { ticket: Ticket; guest?: Guest }) {
         onKeyDown={(e) => {
           if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send();
         }}
-        placeholder={note ? "Notiz für das Team …" : "Antwort schreiben …"}
+        placeholder={note ? t("Notiz für das Team …", "Note for the team …") : t("Antwort schreiben …", "Write a reply …")}
         className="block h-14 w-full resize-none bg-transparent px-3.5 py-2 text-[13.5px] outline-none placeholder:text-sa-muted"
       />
       <div className="flex items-center gap-2 px-2.5 pb-2.5">
@@ -793,29 +849,29 @@ function Composer({ ticket, guest }: { ticket: Ticket; guest?: Guest }) {
           <button
             type="button"
             onClick={stopRecording}
-            title="Aufnahme beenden und mit Gradium transkribieren"
+            title={t("Aufnahme beenden und mit Gradium transkribieren", "Stop recording and transcribe with Gradium")}
             className="inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-lg bg-sa-red-soft px-2.5 text-[12.5px] font-medium text-[#a63c31] transition-colors hover:bg-sa-red-soft/80"
           >
             <span className="size-2 animate-pulse rounded-full bg-[#d14334]" />
             <span className="tabular-nums">{recordingClock}</span>
             <Square className="size-3 fill-current" />
-            Stopp
+            {t("Stopp", "Stop")}
           </button>
         ) : voiceState === "transcribing" ? (
           <span className="inline-flex h-[30px] items-center gap-1.5 rounded-lg border border-sa-line bg-sa-bg px-2.5 text-[12.5px] text-sa-muted">
             <Loader2 className="size-3.5 animate-spin" />
-            Transkribiere …
+            {t("Transkribiere …", "Transcribing …")}
           </span>
         ) : (
           <button
             type="button"
             onClick={startRecording}
-            title="Per Sprache diktieren (Gradium Speech-to-Text)"
-            aria-label="Per Sprache diktieren"
+            title={t("Per Sprache diktieren (Gradium Speech-to-Text)", "Dictate by voice (Gradium Speech-to-Text)")}
+            aria-label={t("Per Sprache diktieren", "Dictate by voice")}
             className="inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-lg border border-sa-line bg-white px-2.5 text-[12.5px] text-sa-muted transition-colors hover:border-[#cfd6cb] hover:bg-sa-bg hover:text-sa-ink"
           >
             <Mic className="size-3.5" />
-            Diktieren
+            {t("Diktieren", "Dictate")}
           </button>
         )}
         <span className="ml-auto mr-1 text-[11px] text-sa-muted/70">⌘ ↵</span>
@@ -825,7 +881,7 @@ function Composer({ ticket, guest }: { ticket: Ticket; guest?: Guest }) {
           disabled={!text.trim() || voiceState !== "idle"}
           className="inline-flex h-[30px] items-center gap-1.5 rounded-lg bg-sa-brand px-3 text-[13px] font-medium text-white hover:bg-sa-brand/90 disabled:cursor-default disabled:opacity-35"
         >
-          {note ? "Notiz speichern" : "Senden"} <ArrowRight className="size-3.5 text-sa-accent" />
+          {note ? t("Notiz speichern", "Save note") : t("Senden", "Send")} <ArrowRight className="size-3.5 text-sa-accent" />
         </button>
       </div>
     </div>

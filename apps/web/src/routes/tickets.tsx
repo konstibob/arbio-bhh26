@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { CURRENT_USER } from "@/domain/demo-data";
-import { useSensarbio } from "@/domain/store";
+import { useI18n, useSensarbio } from "@/domain/store";
 import type { Ticket } from "@/domain/types";
 import { TicketConversation } from "@/features/tickets/inbox/ticket-conversation";
 import { TicketList, type InboxTab } from "@/features/tickets/inbox/ticket-list";
@@ -27,6 +27,7 @@ function TicketsPage() {
   const { status, id } = Route.useSearch();
   const navigate = Route.useNavigate();
   const { state } = useSensarbio();
+  const { t } = useI18n();
   const tab: InboxTab = status ?? "offen";
 
   const open = state.tickets.filter(isOpen).sort(byUrgency);
@@ -51,7 +52,7 @@ function TicketsPage() {
       {selected ? (
         <TicketConversation ticket={selected} />
       ) : (
-        <div className="grid place-items-center text-[13px] text-sa-muted">Kein Ticket ausgewählt</div>
+        <div className="grid place-items-center text-[13px] text-sa-muted">{t("Kein Ticket ausgewählt", "No ticket selected")}</div>
       )}
     </div>
   );

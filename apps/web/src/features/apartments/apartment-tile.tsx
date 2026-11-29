@@ -1,8 +1,8 @@
 import { cn } from "@my-better-t-app/ui/lib/utils";
 import { Link } from "@tanstack/react-router";
-import { OCCUPANCY_LABEL } from "@/domain/format";
+import { occupancyLabel } from "@/domain/i18n";
 import type { ListFilters, ListOrigin } from "@/domain/search";
-import type { ApartmentView } from "@/domain/store";
+import { useI18n, type ApartmentView } from "@/domain/store";
 import { ticketSummary } from "@/features/apartments/condition";
 import { SensorIndicator, SensorRefreshButton, SensorStatus } from "@/features/devices/sensor-status";
 import { DayStrip } from "@/ui/primitives";
@@ -16,8 +16,9 @@ export function ApartmentHealth({
   inlineHeader?: boolean;
   hideRefresh?: boolean;
 }) {
+  const { t } = useI18n();
   if (!apartment.healthRows.length) return <span className="text-[13px] text-sa-muted">
-    {apartment.live ? "Sensordaten werden geladen …" : "Kein Sensor zugeordnet"}
+    {apartment.live ? t("Sensordaten werden geladen …", "Loading sensor data …") : t("Kein Sensor zugeordnet", "No sensor assigned")}
   </span>;
   const singleInHeader = inlineHeader && apartment.healthRows.length === 1;
   return <div className="grid gap-2">
@@ -54,6 +55,7 @@ export function ApartmentTile({
   filters: ListFilters;
   omitBuildingPrefix?: boolean;
 }) {
+  const { lang } = useI18n();
   const badge = a.live ? "Live" : null;
   const single = a.healthRows.length === 1 ? a.healthRows[0] : undefined;
   const title = omitBuildingPrefix ? shortName(a.name, a.building) : a.name;
@@ -80,8 +82,8 @@ export function ApartmentTile({
     <ApartmentHealth apartment={a} inlineHeader />
     <DayStrip cells={a.strip} />
     <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-sa-muted">
-      {!a.createdInApp && <span>{OCCUPANCY_LABEL[a.occupancy]}</span>}
-      {a.openTicket && <span>#{a.openTicket.id} · {ticketSummary(a.openTicket)}</span>}
+      {!a.createdInApp && <span>{occupancyLabel(a.occupancy, lang)}</span>}
+      {a.openTicket && <span>#{a.openTicket.id} · {ticketSummary(a.openTicket, lang)}</span>}
     </div>
   </article>;
 }

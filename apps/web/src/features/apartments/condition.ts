@@ -1,5 +1,6 @@
 import { healthNeedsAttention, type SensorHealth } from "@/features/devices/sensor-health";
-import { HOUR, MINUTE, STAGE_LABEL, TEAM_LABEL, formatRelativeDay } from "@/domain/format";
+import { HOUR, MINUTE, formatRelativeDay } from "@/domain/format";
+import { stageLabel, teamLabel, tx, type Language } from "@/domain/i18n";
 import { handoverPending, isEscalated } from "@/features/tickets/rules";
 import type { Apartment, Measurement, Ticket, WlanStatus } from "@/domain/types";
 import { bucketizeSpan, latestMeasurement, wlanStatus } from "@/features/wlan/wlan";
@@ -24,10 +25,11 @@ export function describeCondition(
   measurements: Measurement[],
   now: number,
   heartbeatTimeoutMs?: number,
+  lang: Language = "de",
 ): Condition {
   const status = wlanStatus(apartment, measurements, now, heartbeatTimeoutMs);
   const last = latestMeasurement(measurements);
-  const at = (t: number) => formatRelativeDay(t, now);
+  const at = (t: number) => formatRelativeDay(t, now, lang);
 
   switch (status) {
     case "gestoert": {
@@ -35,23 +37,54 @@ export function describeCondition(
       const lastOk = sorted.find((m) => m.internetOk);
       // Ältester Fehltest nach dem letzten erfolgreichen Test = Beginn der aktuellen Störung.
       const firstFail = sorted.filter((m) => !lastOk || m.measuredAt > lastOk.measuredAt).at(-1);
-      return { status, tone: "bad", label: "Kein Internet", detail: firstFail ? `Tests schlagen seit ${at(firstFail.measuredAt)} fehl` : "Tests schlagen fehl" };
+      return {
+        status,
+        tone: "bad",
+        label: tx(lang, "Kein Internet", "No internet"),
+        detail: firstFail
+          ? tx(lang, `Tests schlagen seit ${at(firstFail.measuredAt)} fehl`, `Tests failing since ${at(firstFail.measuredAt)}`)
+          : tx(lang, "Tests schlagen fehl", "Tests failing"),
+      };
     }
     case "instabil": {
       const fails = measurements.filter((m) => !m.internetOk && now - m.measuredAt <= 30 * MINUTE).length;
-      return { status, tone: "warn", label: "Internet instabil", detail: `${fails} Fehltest${fails === 1 ? "" : "s"} in 30 Min.` };
+      return {
+        status,
+        tone: "warn",
+        label: tx(lang, "Internet instabil", "Unstable internet"),
+        detail:
+          lang === "en"
+            ? `${fails} failed test${fails === 1 ? "" : "s"} in 30 min`
+            : `${fails} Fehltest${fails === 1 ? "" : "s"} in 30 Min.`,
+      };
     }
     case "kein_signal":
       return {
         status,
         tone: "idle",
-        label: "Sensor offline",
-        detail: last ? `Kein Heartbeat seit ${at(last.heartbeatAt)} · Internet unbekannt` : "Noch kein Heartbeat",
+        label: tx(lang, "Sensor offline", "Sensor offline"),
+        detail: last
+          ? tx(
+              lang,
+              `Kein Heartbeat seit ${at(last.heartbeatAt)} · Internet unbekannt`,
+              `No heartbeat since ${at(last.heartbeatAt)} · Internet unknown`,
+            )
+          : tx(lang, "Noch kein Heartbeat", "No heartbeat yet"),
       };
     case "inaktiv":
-      return { status, tone: "idle", label: "Überwachung pausiert", detail: "Sensor bewusst abgeschaltet" };
+      return {
+        status,
+        tone: "idle",
+        label: tx(lang, "Überwachung pausiert", "Monitoring paused"),
+        detail: tx(lang, "Sensor bewusst abgeschaltet", "Sensor intentionally turned off"),
+      };
     case "online":
-      return { status, tone: "ok", label: "Alles ok", detail: last ? `Letzter Test ${at(last.measuredAt)}` : "" };
+      return {
+        status,
+        tone: "ok",
+        label: tx(lang, "Alles ok", "All good"),
+        detail: last ? tx(lang, `Letzter Test ${at(last.measuredAt)}`, `Last test ${at(last.measuredAt)}`) : "",
+      };
   }
 }
 
@@ -64,17 +97,18 @@ export function dayStrip(measurements: Measurement[], now: number): Tone[] {
 }
 
 /** Kurzer Status ohne Team, für Stellen, an denen das Team separat steht. */
-export function ticketStatusLabel(ticket: Ticket) {
-  if (isEscalated(ticket)) return "Eskaliert";
-  if (handoverPending(ticket)) return "Wartet auf Übernahme";
-  return STAGE_LABEL[ticket.stage];
+export function ticketStatusLabel(ticket: Ticket, lang: Language = "de") {
+  if (isEscalated(ticket)) return tx(lang, "Eskaliert", "Escalated");
+  if (handoverPending(ticket)) return tx(lang, "Wartet auf Übernahme", "Awaiting handover");
+  return stageLabel(ticket.stage, lang);
 }
 
 /** Eine Zeile: wer kümmert sich gerade worum. */
-export function ticketSummary(ticket: Ticket) {
-  if (isEscalated(ticket)) return `Eskaliert an ${TEAM_LABEL[ticket.escalatedTo!]}`;
-  if (handoverPending(ticket)) return `Wartet auf Übernahme durch ${TEAM_LABEL[ticket.handover!.to]}`;
-  return `${STAGE_LABEL[ticket.stage]} · ${TEAM_LABEL[ticket.responsibleTeam]}`;
+export function ticketSummary(ticket: Ticket, lang: Language = "de") {
+  if (isEscalated(ticket)) return tx(lang, `Eskaliert an ${teamLabel(ticket.escalatedTo!, lang)}`, `Escalated to ${teamLabel(ticket.escalatedTo!, lang)}`);
+  if (handoverPending(ticket))
+    return tx(lang, `Wartet auf Übernahme durch ${teamLabel(ticket.handover!.to, lang)}`, `Awaiting handover to ${teamLabel(ticket.handover!.to, lang)}`);
+  return `${stageLabel(ticket.stage, lang)} · ${teamLabel(ticket.responsibleTeam, lang)}`;
 }
 
 /** Gehört auf die Übersicht: Störung, unklarer Sensor oder offenes Ticket. */

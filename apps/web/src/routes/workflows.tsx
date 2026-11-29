@@ -8,6 +8,9 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { LiveLoader } from "@/components/loader";
+import { formatTemp } from "@/domain/format";
+import type { Language } from "@/domain/i18n";
+import { useI18n } from "@/domain/store";
 import { ZoneRangeSlider } from "@/features/workflows/range-slider";
 import { Button } from "@/ui/primitives";
 
@@ -28,19 +31,35 @@ interface EscalationStep {
   active: boolean;
 }
 
-const METRIC_LABELS = {
-  offline_minutes: { label: "Gerät offline länger als", unit: "Min." },
-  wifi_down_minutes: { label: "WLAN ausgefallen länger als", unit: "Min." },
-  temperature_below: { label: "Temperatur unter", unit: "°C" },
-  temperature_above: { label: "Temperatur über", unit: "°C" },
-  humidity_above: { label: "Luftfeuchtigkeit über", unit: "%" },
-} as const;
+const METRIC_LABELS: Record<Language, Record<"offline_minutes" | "wifi_down_minutes" | "temperature_below" | "temperature_above" | "humidity_above", { label: string; unit: string }>> = {
+  de: {
+    offline_minutes: { label: "Gerät offline länger als", unit: "Min." },
+    wifi_down_minutes: { label: "WLAN ausgefallen länger als", unit: "Min." },
+    temperature_below: { label: "Temperatur unter", unit: "°C" },
+    temperature_above: { label: "Temperatur über", unit: "°C" },
+    humidity_above: { label: "Luftfeuchtigkeit über", unit: "%" },
+  },
+  en: {
+    offline_minutes: { label: "Device offline longer than", unit: "min" },
+    wifi_down_minutes: { label: "Wi-Fi down longer than", unit: "min" },
+    temperature_below: { label: "Temperature below", unit: "°C" },
+    temperature_above: { label: "Temperature above", unit: "°C" },
+    humidity_above: { label: "Humidity above", unit: "%" },
+  },
+};
 
-const ACTION_LABELS = {
-  reminder: "Reminder senden",
-  create_ticket: "Ticket anlegen",
-  escalate: "Priorität hochstufen",
-} as const;
+const ACTION_LABELS: Record<Language, Record<"reminder" | "create_ticket" | "escalate", string>> = {
+  de: {
+    reminder: "Reminder senden",
+    create_ticket: "Ticket anlegen",
+    escalate: "Priorität hochstufen",
+  },
+  en: {
+    reminder: "Send reminder",
+    create_ticket: "Create ticket",
+    escalate: "Escalate priority",
+  },
+};
 
 const TARGET_TEAMS = [
   "Property Management Berlin",
@@ -50,38 +69,55 @@ const TARGET_TEAMS = [
   "Reinigungskraft",
 ] as const;
 
-const PLAIN_ESCALATION_LABELS: Record<string, { title: string; hint: string }> = {
-  "wlan-handover": {
-    title: "Keine Übernahme",
-    hint: "Lokales PM reagiert nicht",
+const TEAM_NAME_EN: Record<string, string> = {
+  "Property Management Berlin": "Property Management Berlin",
+  "Property Management Wien": "Property Management Vienna",
+  "Property Management": "Property Management",
+  "Guest Communication": "Guest Communication",
+  "PM-Leitung": "PM Lead",
+  "PM-Leitung DE": "PM Lead DE",
+  "PM-Leitung AT": "PM Lead AT",
+  Reinigungskraft: "Housekeeping",
+  Reinigung: "Housekeeping",
+  Technik: "Technician",
+  "Lokales PM": "Local PM",
+  "Lokales PM / Leitung": "Local PM / Lead",
+  "Heizungs-Fachpartner": "HVAC Specialist",
+};
+
+function displayTeam(team: string, lang: Language) {
+  if (lang !== "en") return team;
+  if (TEAM_NAME_EN[team]) return TEAM_NAME_EN[team];
+  return team
+    .replaceAll("Property Management Wien", "Property Management Vienna")
+    .replaceAll("PM-Leitung", "PM Lead")
+    .replaceAll("Reinigungskraft", "Housekeeping")
+    .replaceAll("Reinigung", "Housekeeping")
+    .replaceAll("Lokales PM", "Local PM")
+    .replaceAll("Leitung", "Lead")
+    .replaceAll("Technik", "Technician");
+}
+
+const PLAIN_ESCALATION_LABELS: Record<Language, Record<string, { title: string; hint: string }>> = {
+  de: {
+    "wlan-handover": { title: "Keine Übernahme", hint: "Lokales PM reagiert nicht" },
+    "wlan-p2-sla": { title: "Gast noch ohne WLAN", hint: "Bei aktivem Aufenthalt oder Anreise" },
+    "wlan-empty-escalate": { title: "Leerstand offline", hint: "Nach Beobachtungszeit ohne Gast" },
+    "heat-01-unclaimed": { title: "Auftrag nicht übernommen", hint: "Reinigung reagiert nicht → Übergabe an PM" },
+    "heat-02-no-finding": { title: "Erstprüfung ohne Befund", hint: "Ursache unklar → direkt an Property Management" },
+    "heat-03-no-appointment": { title: "Kein Termin vom Fachpartner", hint: "Fachfirma ohne Zusage → PM fasst nach" },
+    "heat-04-fix-insufficient": { title: "Temperatur steigt nicht", hint: "Maßnahme reicht nicht → erneute Prüfung" },
+    "heat-05-checkin-risk": { title: "Anreise gefährdet", hint: "Zieltemperatur vor Check-in nicht erreichbar" },
   },
-  "wlan-p2-sla": {
-    title: "Gast noch ohne WLAN",
-    hint: "Bei aktivem Aufenthalt oder Anreise",
-  },
-  "wlan-empty-escalate": {
-    title: "Leerstand offline",
-    hint: "Nach Beobachtungszeit ohne Gast",
-  },
-  "heat-01-unclaimed": {
-    title: "Auftrag nicht übernommen",
-    hint: "Reinigung reagiert nicht → Übergabe an PM",
-  },
-  "heat-02-no-finding": {
-    title: "Erstprüfung ohne Befund",
-    hint: "Ursache unklar → direkt an Property Management",
-  },
-  "heat-03-no-appointment": {
-    title: "Kein Termin vom Fachpartner",
-    hint: "Fachfirma ohne Zusage → PM fasst nach",
-  },
-  "heat-04-fix-insufficient": {
-    title: "Temperatur steigt nicht",
-    hint: "Maßnahme reicht nicht → erneute Prüfung",
-  },
-  "heat-05-checkin-risk": {
-    title: "Anreise gefährdet",
-    hint: "Zieltemperatur vor Check-in nicht erreichbar",
+  en: {
+    "wlan-handover": { title: "No handover accepted", hint: "Local PM does not respond" },
+    "wlan-p2-sla": { title: "Guest still without Wi-Fi", hint: "During active stay or arrival" },
+    "wlan-empty-escalate": { title: "Vacant unit offline", hint: "After observation window without guest" },
+    "heat-01-unclaimed": { title: "Task not accepted", hint: "Cleaning does not respond → handover to PM" },
+    "heat-02-no-finding": { title: "Initial check inconclusive", hint: "Cause unclear → escalate to Property Management" },
+    "heat-03-no-appointment": { title: "No contractor appointment", hint: "No confirmation from partner → PM follows up" },
+    "heat-04-fix-insufficient": { title: "Temperature not rising", hint: "Fix insufficient → re-inspect" },
+    "heat-05-checkin-risk": { title: "Check-in at risk", hint: "Target temperature unreachable before check-in" },
   },
 };
 
@@ -204,13 +240,14 @@ function EscalationRows({
   steps: EscalationStep[];
   onChange: (next: EscalationStep[]) => void;
 }) {
+  const { lang, t } = useI18n();
   const update = (id: string, patch: Partial<EscalationStep>) =>
     onChange(steps.map((s) => (s.id === id ? { ...s, ...patch } : s)));
 
   return (
     <>
       {steps.map((step) => {
-        const plain = PLAIN_ESCALATION_LABELS[step.id];
+        const plain = PLAIN_ESCALATION_LABELS[lang][step.id];
         return (
           <div
             key={step.id}
@@ -222,14 +259,14 @@ function EscalationRows({
             <div className="min-w-[200px] flex-1">
               <div className="text-[13.5px] text-sa-ink">
                 {plain?.title ?? step.label}{" "}
-                <span className="text-sa-muted">→ {step.toTeam}</span>
+                <span className="text-sa-muted">→ {displayTeam(step.toTeam, lang)}</span>
               </div>
               <div className="mt-0.5 text-[12px] text-sa-muted">{plain?.hint ?? step.trigger}</div>
             </div>
             <div className="flex shrink-0 items-center gap-3">
               <div className="flex items-center gap-1.5">
                 {step.timing === "before_checkin" && (
-                  <span className="text-[11.5px] text-sa-muted">Spätestens</span>
+                  <span className="text-[11.5px] text-sa-muted">{t("Spätestens", "At least")}</span>
                 )}
                 <input
                   type="number"
@@ -243,7 +280,7 @@ function EscalationRows({
                   className="w-[60px] rounded-lg border border-sa-line bg-white px-2 py-1 text-right font-mono text-[12.5px] text-sa-ink tabular-nums outline-none focus:border-sa-brand"
                 />
                 <span className="text-[12px] text-sa-muted">
-                  {step.timing === "before_checkin" ? "Min. vor Check-in" : "Min."}
+                  {step.timing === "before_checkin" ? t("Min. vor Check-in", "min before check-in") : t("Min.", "min")}
                 </span>
               </div>
               <Toggle checked={step.active} onChange={(v) => update(step.id, { active: v })} label={step.label} />
@@ -268,15 +305,16 @@ function WorkflowsHeader({
   onReset?: () => void;
   saving?: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <header className="flex flex-wrap items-end justify-between gap-4 border-b border-sa-line pb-0">
       <div>
         <h1 className="text-[30px] font-normal tracking-tight text-sa-ink">Workflows</h1>
         <nav className="mt-5 flex gap-6">
           {[
-            { key: "wlan" as const, label: "WLAN-Störung" },
-            { key: "heating" as const, label: "Heizung" },
-            { key: "rules" as const, label: "Eigene Reminder" },
+            { key: "wlan" as const, label: t("WLAN-Störung", "Wi-Fi outage") },
+            { key: "heating" as const, label: t("Heizung", "Heating") },
+            { key: "rules" as const, label: t("Eigene Reminder", "Custom reminders") },
           ].map(({ key, label }) => (
             <button
               key={key}
@@ -298,10 +336,10 @@ function WorkflowsHeader({
       {onSave && onReset && (
         <div className="flex items-center gap-2 pb-3">
           <Button variant="ghost" onClick={onReset} className="px-3.5 py-1.5 text-[12.5px]">
-            Zurücksetzen
+            {t("Zurücksetzen", "Reset")}
           </Button>
           <Button onClick={onSave} disabled={saving} className="px-4 py-1.5 text-[12.5px]">
-            {saving ? "Speichert …" : "Speichern"}
+            {saving ? t("Speichert …", "Saving …") : t("Speichern", "Save")}
           </Button>
         </div>
       )}
@@ -323,6 +361,7 @@ function WlanWorkflowEditor({
   tab: TabKey;
   onTabChange: (t: TabKey) => void;
 }) {
+  const { t: tr } = useI18n();
   const saveConfig = useMutation(api.workflows.saveConfig);
   const resetConfig = useMutation(api.workflows.resetConfig);
   const [active, setActive] = useState(initial.active);
@@ -346,9 +385,9 @@ function WlanWorkflowEditor({
     setSaving(true);
     try {
       await saveConfig({ key: "wlan", active, thresholds: t, options: o, escalations });
-      toast.success("WLAN-Workflow gespeichert");
+      toast.success(tr("WLAN-Workflow gespeichert", "Wi-Fi workflow saved"));
     } catch {
-      toast.error("Speichern fehlgeschlagen");
+      toast.error(tr("Speichern fehlgeschlagen", "Failed to save"));
     } finally {
       setSaving(false);
     }
@@ -356,7 +395,7 @@ function WlanWorkflowEditor({
 
   const reset = async () => {
     await resetConfig({ key: "wlan" });
-    toast.success("Auf Standardwerte zurückgesetzt");
+    toast.success(tr("Auf Standardwerte zurückgesetzt", "Reset to defaults"));
   };
 
   return (
@@ -365,26 +404,26 @@ function WlanWorkflowEditor({
       <div>
       <SettingBand
         title="Sensor"
-        description="Ab wann ein Ausfall oder schwaches Signal erkannt wird."
+        description={tr("Ab wann ein Ausfall oder schwaches Signal erkannt wird.", "When an outage or weak signal is detected.")}
       >
         <ToggleRow
-          label="WLAN-Workflow aktiv"
-          hint="Automatische Störungserkennung und Eskalation für alle Apartments"
+          label={tr("WLAN-Workflow aktiv", "Wi-Fi workflow active")}
+          hint={tr("Automatische Störungserkennung und Eskalation für alle Apartments", "Automatic outage detection and escalation for all apartments")}
           checked={active}
           onChange={setActive}
         />
         <NumberRow
-          label="Störung auslösen nach"
-          hint="Ohne Lebenszeichen vom Sensor"
+          label={tr("Störung auslösen nach", "Trigger outage after")}
+          hint={tr("Ohne Lebenszeichen vom Sensor", "Without a heartbeat from the sensor")}
           value={t.heartbeatTimeoutMin ?? 9}
-          unit="Min."
+          unit={tr("Min.", "min")}
           min={3}
           max={120}
           onChange={(v) => setNum("heartbeatTimeoutMin", v)}
         />
         <NumberRow
-          label="Schwaches WLAN warnen"
-          hint="Gelbe Markierung auf der Geräteseite"
+          label={tr("Schwaches WLAN warnen", "Warn on weak Wi-Fi")}
+          hint={tr("Gelbe Markierung auf der Geräteseite", "Amber badge on the Devices page")}
           value={t.weakRssiDbm ?? -70}
           unit="dBm"
           min={-95}
@@ -394,20 +433,20 @@ function WlanWorkflowEditor({
       </SettingBand>
 
       <SettingBand
-        title="Gastkommunikation"
-        description="Wann Gäste informiert werden und wann Ruhe herrscht."
+        title={tr("Gastkommunikation", "Guest communication")}
+        description={tr("Wann Gäste informiert werden und wann Ruhe herrscht.", "When guests are notified and quiet hours apply.")}
       >
         <ToggleRow
-          label="Nachtruhe (02:00–06:00)"
-          hint="Nachrichten erst ab 06:00 versenden"
+          label={tr("Nachtruhe (02:00–06:00)", "Quiet hours (02:00–06:00)")}
+          hint={tr("Nachrichten erst ab 06:00 versenden", "Hold messages until 06:00")}
           checked={Boolean(o.quietHoursEnabled ?? true)}
           onChange={(v) => setOpt("quietHoursEnabled", v)}
         />
         <NumberRow
-          label="Sofort dringend vor Check-in"
-          hint="Wenn ein Gast bald anreist"
+          label={tr("Sofort dringend vor Check-in", "Urgent before check-in")}
+          hint={tr("Wenn ein Gast bald anreist", "When a guest is arriving soon")}
           value={t.arrivalUrgentHours ?? 2}
-          unit="Std."
+          unit={tr("Std.", "hrs")}
           min={1}
           max={12}
           onChange={(v) => setNum("arrivalUrgentHours", v)}
@@ -415,8 +454,8 @@ function WlanWorkflowEditor({
       </SettingBand>
 
       <SettingBand
-        title="Eskalation"
-        description="Was passiert, wenn ein Vorfall liegen bleibt."
+        title={tr("Eskalation", "Escalation")}
+        description={tr("Was passiert, wenn ein Vorfall liegen bleibt.", "What happens when an incident is not picked up.")}
       >
         <EscalationRows steps={escalations} onChange={setEscalations} />
       </SettingBand>
@@ -428,65 +467,65 @@ function WlanWorkflowEditor({
           className="inline-flex items-center gap-1.5 text-[12.5px] text-sa-muted transition-colors hover:text-sa-ink"
         >
           <ChevronDown className={cn("size-3.5 transition-transform", showAdvanced && "rotate-180")} />
-          Erweiterte Sensor- &amp; Prioritätsdetails
+          {tr("Erweiterte Sensor- & Prioritätsdetails", "Advanced sensor & priority details")}
         </button>
 
         {showAdvanced && (
           <div className="mt-4">
             <SettingBand
-              title="Erweitert"
-              description="Technische Detailwerte für Messintervall, Kontrolltests und Leerstand."
+              title={tr("Erweitert", "Advanced")}
+              description={tr("Technische Detailwerte für Messintervall, Kontrolltests und Leerstand.", "Technical thresholds for polling interval, control tests, and vacancy.")}
             >
               <NumberRow
-                label="Messintervall ESP"
-                hint="Abstand zwischen zwei automatischen Verbindungstests"
+                label={tr("Messintervall ESP", "ESP polling interval")}
+                hint={tr("Abstand zwischen zwei automatischen Verbindungstests", "Interval between automatic connectivity tests")}
                 value={t.measurementIntervalMin ?? 3}
-                unit="Min."
+                unit={tr("Min.", "min")}
                 min={1}
                 max={60}
                 onChange={(v) => setNum("measurementIntervalMin", v)}
               />
               <NumberRow
-                label="Fehlgeschlagene Tests bis Störung"
-                hint="Anzahl auffälliger Messungen in Folge"
+                label={tr("Fehlgeschlagene Tests bis Störung", "Failed tests before outage")}
+                hint={tr("Anzahl auffälliger Messungen in Folge", "Consecutive failed readings required")}
                 value={t.consecutiveFailures ?? 3}
-                unit="Tests"
+                unit={tr("Tests", "tests")}
                 min={1}
                 max={10}
                 onChange={(v) => setNum("consecutiveFailures", v)}
               />
               <NumberRow
-                label="Kontrolltests zum Schließen"
-                hint="Stabile Messungen in Folge für automatische Entwarnung"
+                label={tr("Kontrolltests zum Schließen", "Control tests to close")}
+                hint={tr("Stabile Messungen in Folge für automatische Entwarnung", "Consecutive stable readings required to clear")}
                 value={t.controlTestsRequired ?? 3}
-                unit="Tests"
+                unit={tr("Tests", "tests")}
                 min={1}
                 max={10}
                 onChange={(v) => setNum("controlTestsRequired", v)}
               />
               <NumberRow
-                label="Anreise am selben Tag vorwarnen"
-                hint="Wohnung leer, aber Check-in steht bevor"
+                label={tr("Anreise am selben Tag vorwarnen", "Same-day arrival pre-warning")}
+                hint={tr("Wohnung leer, aber Check-in steht bevor", "Apartment vacant, but check-in is approaching")}
                 value={t.arrivalSoonHours ?? 24}
-                unit="Std."
+                unit={tr("Std.", "hrs")}
                 min={2}
                 max={72}
                 onChange={(v) => setNum("arrivalSoonHours", v)}
               />
               <NumberRow
-                label="Geschäftsaufenthalt ab"
-                hint="Remote-Worker erhalten höhere Priorität"
+                label={tr("Geschäftsaufenthalt ab", "Business stay threshold")}
+                hint={tr("Remote-Worker erhalten höhere Priorität", "Remote workers receive higher priority")}
                 value={t.businessStayMinNights ?? 3}
-                unit="Nächte"
+                unit={tr("Nächte", "nights")}
                 min={1}
                 max={30}
                 onChange={(v) => setNum("businessStayMinNights", v)}
               />
               <NumberRow
-                label="Leerstand erst beobachten"
-                hint="Wartezeit ohne Gast vor Ticket-Anlage"
+                label={tr("Leerstand erst beobachten", "Vacancy observation window")}
+                hint={tr("Wartezeit ohne Gast vor Ticket-Anlage", "Wait time without guest before creating a ticket")}
                 value={t.observationHours ?? 3}
-                unit="Std."
+                unit={tr("Std.", "hrs")}
                 min={1}
                 max={24}
                 onChange={(v) => setNum("observationHours", v)}
@@ -514,6 +553,7 @@ function HeatingWorkflowEditor({
   tab: TabKey;
   onTabChange: (t: TabKey) => void;
 }) {
+  const { lang, t: tr } = useI18n();
   const saveConfig = useMutation(api.workflows.saveConfig);
   const resetConfig = useMutation(api.workflows.resetConfig);
   const [active, setActive] = useState(initial.active);
@@ -537,9 +577,9 @@ function HeatingWorkflowEditor({
     setSaving(true);
     try {
       await saveConfig({ key: "heating", active, thresholds: t, options: o, escalations });
-      toast.success("Heizungs-Workflow gespeichert");
+      toast.success(tr("Heizungs-Workflow gespeichert", "Heating workflow saved"));
     } catch {
-      toast.error("Speichern fehlgeschlagen");
+      toast.error(tr("Speichern fehlgeschlagen", "Failed to save"));
     } finally {
       setSaving(false);
     }
@@ -547,7 +587,7 @@ function HeatingWorkflowEditor({
 
   const reset = async () => {
     await resetConfig({ key: "heating" });
-    toast.success("Auf Standardwerte zurückgesetzt");
+    toast.success(tr("Auf Standardwerte zurückgesetzt", "Reset to defaults"));
   };
 
   const coldAlert = t.coldAlertTempC ?? 15;
@@ -558,28 +598,34 @@ function HeatingWorkflowEditor({
   const checkInMin = t.targetTempCheckInC ?? 20;
   const checkInMax = Math.max(checkInMin + 1, t.targetTempCheckInMaxC ?? 22);
 
-  const fmtTemp = (v: number) => `${v.toFixed(1).replace(".", ",")}°`;
+  const fmtTemp = (v: number) => `${formatTemp(v, lang)}°`;
 
   return (
     <>
       <WorkflowsHeader tab={tab} onTabChange={onTabChange} onSave={save} onReset={reset} saving={saving} />
       <div>
         <SettingBand
-          title="Raumklima-Bereiche"
-          description="Alle Temperatur- und Feuchtigkeitsgrenzen direkt auf einer Skala statt einzelner Zahlenfelder."
+          title={tr("Raumklima-Bereiche", "Indoor climate ranges")}
+          description={tr(
+            "Alle Temperatur- und Feuchtigkeitsgrenzen direkt auf einer Skala statt einzelner Zahlenfelder.",
+            "Configure all temperature and humidity thresholds directly on a visual scale.",
+          )}
         >
           <ToggleRow
-            label="Heizungs-Workflow aktiv"
-            hint="Automatische Raumklima-Prüfung für alle Apartments"
+            label={tr("Heizungs-Workflow aktiv", "Heating workflow active")}
+            hint={tr("Automatische Raumklima-Prüfung für alle Apartments", "Automatic climate monitoring for all apartments")}
             checked={active}
             onChange={setActive}
           />
 
           <div className="py-4">
             <div>
-              <div className="text-[13.5px] text-sa-ink">Temperatur-Korridor</div>
+              <div className="text-[13.5px] text-sa-ink">{tr("Temperatur-Korridor", "Temperature corridor")}</div>
               <div className="mt-0.5 text-[12px] text-sa-muted">
-                Ziehe die Marker für Kälte-Alarm, Komfortzone und Hitze-Warnung
+                {tr(
+                  "Ziehe die Marker für Kälte-Alarm, Komfortzone und Hitze-Warnung",
+                  "Drag the markers for cold alert, comfort zone, and heat warning",
+                )}
               </div>
             </div>
 
@@ -596,9 +642,9 @@ function HeatingWorkflowEditor({
                 { to: 30, color: "#f4c7c2" },
               ]}
               thumbs={[
-                { id: "cold", value: coldAlert, borderColor: "#e2665a", label: fmtTemp(coldAlert), ariaLabel: "Kritischer Kälte-Alarm" },
-                { id: "min", value: minStay, borderColor: "#c8932e", label: fmtTemp(minStay), ariaLabel: "Mindesttemperatur im Aufenthalt" },
-                { id: "hot", value: hotAlert, borderColor: "#e2665a", label: fmtTemp(hotAlert), ariaLabel: "Obergrenze zu warm" },
+                { id: "cold", value: coldAlert, borderColor: "#e2665a", label: fmtTemp(coldAlert), ariaLabel: tr("Kritischer Kälte-Alarm", "Critical cold alert") },
+                { id: "min", value: minStay, borderColor: "#c8932e", label: fmtTemp(minStay), ariaLabel: tr("Mindesttemperatur im Aufenthalt", "Minimum stay temperature") },
+                { id: "hot", value: hotAlert, borderColor: "#e2665a", label: fmtTemp(hotAlert), ariaLabel: tr("Obergrenze zu warm", "Upper heat threshold") },
               ]}
               onChange={(idx, val) => {
                 if (idx === 0) setNum("coldAlertTempC", val);
@@ -611,7 +657,7 @@ function HeatingWorkflowEditor({
               <div className="rounded-xl bg-sa-bg/85 px-3 py-2">
                 <div className="flex items-center gap-1.5 text-[11px] text-sa-muted">
                   <span className="size-2 shrink-0 rounded-full bg-sa-red" />
-                  Alarm
+                  {tr("Alarm", "Alert")}
                 </div>
                 <div className="mt-0.5 font-mono text-[12px] font-medium text-sa-ink tabular-nums">
                   &lt; {fmtTemp(coldAlert)}C
@@ -620,7 +666,7 @@ function HeatingWorkflowEditor({
               <div className="rounded-xl bg-sa-bg/85 px-3 py-2">
                 <div className="flex items-center gap-1.5 text-[11px] text-sa-muted">
                   <span className="size-2 shrink-0 rounded-full bg-sa-amber" />
-                  Kalt
+                  {tr("Kalt", "Cold")}
                 </div>
                 <div className="mt-0.5 font-mono text-[12px] font-medium text-sa-ink tabular-nums">
                   {fmtTemp(coldAlert)} – {fmtTemp(minStay)}C
@@ -649,9 +695,12 @@ function HeatingWorkflowEditor({
 
           <div className="py-4">
             <div>
-              <div className="text-[13.5px] text-sa-ink">Luftfeuchtigkeits-Grenzen</div>
+              <div className="text-[13.5px] text-sa-ink">{tr("Luftfeuchtigkeits-Grenzen", "Humidity thresholds")}</div>
               <div className="mt-0.5 text-[12px] text-sa-muted">
-                Vorwarnung (gelb) und Schimmelgefahr-Alarm (rot) auf einem Balken
+                {tr(
+                  "Vorwarnung (gelb) und Schimmelgefahr-Alarm (rot) auf einem Balken",
+                  "Warning (amber) and mold-risk alert (red) on one scale",
+                )}
               </div>
             </div>
 
@@ -667,8 +716,8 @@ function HeatingWorkflowEditor({
                 { to: 90, color: "#f4c7c2" },
               ]}
               thumbs={[
-                { id: "hwarn", value: humWarn, borderColor: "#c8932e", label: `${humWarn}%`, ariaLabel: "Luftfeuchtigkeit erhöht ab" },
-                { id: "halert", value: humAlert, borderColor: "#e2665a", label: `${humAlert}%`, ariaLabel: "Schimmelgefahr-Alarm ab" },
+                { id: "hwarn", value: humWarn, borderColor: "#c8932e", label: `${humWarn}%`, ariaLabel: tr("Luftfeuchtigkeit erhöht ab", "Elevated humidity threshold") },
+                { id: "halert", value: humAlert, borderColor: "#e2665a", label: `${humAlert}%`, ariaLabel: tr("Schimmelgefahr-Alarm ab", "Mold-risk alert threshold") },
               ]}
               onChange={(idx, val) => {
                 if (idx === 0) setNum("humidityWarnPct", val);
@@ -689,7 +738,7 @@ function HeatingWorkflowEditor({
               <div className="rounded-xl bg-sa-bg/85 px-3 py-2">
                 <div className="flex items-center gap-1.5 text-[11px] text-sa-muted">
                   <span className="size-2 shrink-0 rounded-full bg-sa-amber" />
-                  Erhöht
+                  {tr("Erhöht", "Elevated")}
                 </div>
                 <div className="mt-0.5 font-mono text-[12px] font-medium text-sa-ink tabular-nums">
                   {humWarn} – {humAlert - 1} %
@@ -698,7 +747,7 @@ function HeatingWorkflowEditor({
               <div className="rounded-xl bg-sa-bg/85 px-3 py-2">
                 <div className="flex items-center gap-1.5 text-[11px] text-sa-muted">
                   <span className="size-2 shrink-0 rounded-full bg-sa-red" />
-                  Alarm
+                  {tr("Alarm", "Alert")}
                 </div>
                 <div className="mt-0.5 font-mono text-[12px] font-medium text-sa-ink tabular-nums">
                   &ge; {humAlert} %
@@ -709,15 +758,18 @@ function HeatingWorkflowEditor({
         </SettingBand>
 
         <SettingBand
-          title="Gast & Check-in"
-          description="Wohlfühlbereich vor der Anreise und Reaktion auf Gastmeldungen."
+          title={tr("Gast & Check-in", "Guest & check-in")}
+          description={tr("Wohlfühlbereich vor der Anreise und Reaktion auf Gastmeldungen.", "Target range before arrival and response to guest reports.")}
         >
           <div className="py-4">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
-                <div className="text-[13.5px] text-sa-ink">Zielbereich vor Check-in</div>
+                <div className="text-[13.5px] text-sa-ink">{tr("Zielbereich vor Check-in", "Target range before check-in")}</div>
                 <div className="mt-0.5 text-[12px] text-sa-muted">
-                  Gewünschter Temperaturbereich {t.preCheckInWindowHours ?? 6} Std. vor Anreise
+                  {tr(
+                    `Gewünschter Temperaturbereich ${t.preCheckInWindowHours ?? 6} Std. vor Anreise`,
+                    `Target temperature range ${t.preCheckInWindowHours ?? 6}h before arrival`,
+                  )}
                 </div>
               </div>
               <span className="font-mono text-[12px] font-medium text-sa-ink tabular-nums">
@@ -737,8 +789,8 @@ function HeatingWorkflowEditor({
                 { to: 25, color: "#ebebe6" },
               ]}
               thumbs={[
-                { id: "cmin", value: checkInMin, borderColor: "#14352a", label: fmtTemp(checkInMin), ariaLabel: "Check-in Zieltemperatur Minimum" },
-                { id: "cmax", value: checkInMax, borderColor: "#14352a", label: fmtTemp(checkInMax), ariaLabel: "Check-in Zieltemperatur Maximum" },
+                { id: "cmin", value: checkInMin, borderColor: "#14352a", label: fmtTemp(checkInMin), ariaLabel: tr("Check-in Zieltemperatur Minimum", "Minimum check-in target temperature") },
+                { id: "cmax", value: checkInMax, borderColor: "#14352a", label: fmtTemp(checkInMax), ariaLabel: tr("Check-in Zieltemperatur Maximum", "Maximum check-in target temperature") },
               ]}
               onChange={(idx, val) => {
                 if (idx === 0) setNum("targetTempCheckInC", val);
@@ -748,16 +800,16 @@ function HeatingWorkflowEditor({
           </div>
 
           <ToggleRow
-            label="Gastmeldung startet sofort"
-            hint="Bei Kälte-Meldung direkt ohne Sensor-Wartezeit starten"
+            label={tr("Gastmeldung startet sofort", "Guest report triggers immediately")}
+            hint={tr("Bei Kälte-Meldung direkt ohne Sensor-Wartezeit starten", "Start workflow immediately on cold report without sensor delay")}
             checked={Boolean(o.guestReportImmediate ?? true)}
             onChange={(v) => setOpt("guestReportImmediate", v)}
           />
         </SettingBand>
 
         <SettingBand
-          title="Eskalation"
-          description="Was passiert, wenn eine Störung nicht rechtzeitig gelöst wird."
+          title={tr("Eskalation", "Escalation")}
+          description={tr("Was passiert, wenn eine Störung nicht rechtzeitig gelöst wird.", "What happens when an issue is not resolved in time.")}
         >
           <EscalationRows steps={escalations} onChange={setEscalations} />
         </SettingBand>
@@ -769,29 +821,29 @@ function HeatingWorkflowEditor({
             className="inline-flex items-center gap-1.5 text-[12.5px] text-sa-muted transition-colors hover:text-sa-ink"
           >
             <ChevronDown className={cn("size-3.5 transition-transform", showAdvanced && "rotate-180")} />
-            Zeitfenster &amp; Wartezeiten
+            {tr("Zeitfenster & Wartezeiten", "Time windows & delays")}
           </button>
 
           {showAdvanced && (
             <div className="mt-4">
               <SettingBand
-                title="Erweitert"
-                description="Wartezeit bei Temperaturabfall und Vorlaufzeit vor Check-in."
+                title={tr("Erweitert", "Advanced")}
+                description={tr("Wartezeit bei Temperaturabfall und Vorlaufzeit vor Check-in.", "Delay on temperature drop and pre-check-in lead time.")}
               >
                 <NumberRow
-                  label="Dauer der Unterschreitung"
-                  hint="Wartezeit bei zu niedriger Temperatur vor Alarm"
+                  label={tr("Dauer der Unterschreitung", "Low-temperature duration")}
+                  hint={tr("Wartezeit bei zu niedriger Temperatur vor Alarm", "Wait time below threshold before alerting")}
                   value={t.minTempDurationMin ?? 30}
-                  unit="Min."
+                  unit={tr("Min.", "min")}
                   min={5}
                   max={240}
                   onChange={(v) => setNum("minTempDurationMin", v)}
                 />
                 <NumberRow
-                  label="Check-in Vorlaufzeit"
-                  hint="Wie viele Stunden vor Anreise auf den Zielbereich geprüft wird"
+                  label={tr("Check-in Vorlaufzeit", "Check-in lead time")}
+                  hint={tr("Wie viele Stunden vor Anreise auf den Zielbereich geprüft wird", "Hours before arrival to check the target range")}
                   value={t.preCheckInWindowHours ?? 6}
-                  unit="Std."
+                  unit={tr("Std.", "hrs")}
                   min={1}
                   max={24}
                   onChange={(v) => setNum("preCheckInWindowHours", v)}
@@ -806,17 +858,20 @@ function HeatingWorkflowEditor({
 }
 
 function CustomRulesTab({ tab, onTabChange }: { tab: TabKey; onTabChange: (t: TabKey) => void }) {
+  const { lang, t } = useI18n();
+  const metricLabels = METRIC_LABELS[lang];
+  const actionLabels = ACTION_LABELS[lang];
   const rules = useQuery(api.workflows.listRules);
   const createRule = useMutation(api.workflows.createRule);
   const toggleRule = useMutation(api.workflows.toggleRule);
   const removeRule = useMutation(api.workflows.removeRule);
 
   const [name, setName] = useState("");
-  const [metric, setMetric] = useState<keyof typeof METRIC_LABELS>("offline_minutes");
+  const [metric, setMetric] = useState<keyof typeof metricLabels>("offline_minutes");
   const [threshold, setThreshold] = useState(30);
   const [durationMinutes, setDurationMinutes] = useState(15);
   const [scope, setScope] = useState("all");
-  const [action, setAction] = useState<keyof typeof ACTION_LABELS>("reminder");
+  const [action, setAction] = useState<keyof typeof actionLabels>("reminder");
   const [targetTeam, setTargetTeam] = useState<string>(TARGET_TEAMS[0]);
   const [busy, setBusy] = useState(false);
 
@@ -835,9 +890,9 @@ function CustomRulesTab({ tab, onTabChange }: { tab: TabKey; onTabChange: (t: Ta
         targetTeam,
       });
       setName("");
-      toast.success("Regel angelegt");
+      toast.success(t("Regel angelegt", "Rule created"));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Regel konnte nicht angelegt werden");
+      toast.error(error instanceof Error ? error.message : t("Regel konnte nicht angelegt werden", "Could not create rule"));
     } finally {
       setBusy(false);
     }
@@ -845,7 +900,7 @@ function CustomRulesTab({ tab, onTabChange }: { tab: TabKey; onTabChange: (t: Ta
 
   const handleRemove = async (ruleId: Id<"alertRules">) => {
     await removeRule({ ruleId });
-    toast.success("Regel gelöscht");
+    toast.success(t("Regel gelöscht", "Rule deleted"));
   };
 
   const inputCls =
@@ -856,32 +911,35 @@ function CustomRulesTab({ tab, onTabChange }: { tab: TabKey; onTabChange: (t: Ta
       <WorkflowsHeader tab={tab} onTabChange={onTabChange} />
       <div>
         <SettingBand
-          title="Neue Regel"
-        description="Eigene Wenn-Dann-Regel für Reminder, Tickets oder Priorität anlegen."
-      >
+          title={t("Neue Regel", "New rule")}
+          description={t(
+            "Eigene Wenn-Dann-Regel für Reminder, Tickets oder Priorität anlegen.",
+            "Create a custom if-then rule for reminders, tickets, or priority escalation.",
+          )}
+        >
         <form onSubmit={submit} className="grid gap-3.5 py-4">
           <div className="grid gap-2.5 sm:grid-cols-[1fr_180px]">
             <input
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Name, z. B. Wien Sensor > 30 Min. aus"
+              placeholder={t("Name, z. B. Wien Sensor > 30 Min. aus", "Name, e.g. Vienna sensor offline > 30 min")}
               className={inputCls}
             />
             <select value={scope} onChange={(e) => setScope(e.target.value)} className={inputCls}>
-              <option value="all">Alle Apartments</option>
-              <option value="Berlin">Nur Berlin</option>
-              <option value="Wien">Nur Wien</option>
+              <option value="all">{t("Alle Apartments", "All apartments")}</option>
+              <option value="Berlin">{t("Nur Berlin", "Berlin only")}</option>
+              <option value="Wien">{t("Nur Wien", "Vienna only")}</option>
             </select>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-[13px]">
-            <span className="text-[12px] font-medium text-sa-muted">Wenn</span>
+            <span className="text-[12px] font-medium text-sa-muted">{t("Wenn", "If")}</span>
             <select
               value={metric}
-              onChange={(e) => setMetric(e.target.value as keyof typeof METRIC_LABELS)}
+              onChange={(e) => setMetric(e.target.value as keyof typeof metricLabels)}
               className={inputCls}
             >
-              {Object.entries(METRIC_LABELS).map(([k, v]) => (
+              {Object.entries(metricLabels).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v.label}
                 </option>
@@ -893,11 +951,11 @@ function CustomRulesTab({ tab, onTabChange }: { tab: TabKey; onTabChange: (t: Ta
               onChange={(e) => setThreshold(Number(e.target.value))}
               className={cn(inputCls, "w-20 text-right font-mono tabular-nums")}
             />
-            <span className="text-[12px] text-sa-muted">{METRIC_LABELS[metric].unit}</span>
+            <span className="text-[12px] text-sa-muted">{metricLabels[metric].unit}</span>
 
             {!metric.endsWith("_minutes") && (
               <>
-                <span className="text-[12px] text-sa-muted">für</span>
+                <span className="text-[12px] text-sa-muted">{t("für", "for")}</span>
                 <input
                   type="number"
                   min={0}
@@ -905,48 +963,51 @@ function CustomRulesTab({ tab, onTabChange }: { tab: TabKey; onTabChange: (t: Ta
                   onChange={(e) => setDurationMinutes(Number(e.target.value))}
                   className={cn(inputCls, "w-16 text-right font-mono tabular-nums")}
                 />
-                <span className="text-[12px] text-sa-muted">Min.</span>
+                <span className="text-[12px] text-sa-muted">{t("Min.", "min")}</span>
               </>
             )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-[13px]">
-            <span className="text-[12px] font-medium text-sa-muted">Dann</span>
+            <span className="text-[12px] font-medium text-sa-muted">{t("Dann", "Then")}</span>
             <select
               value={action}
-              onChange={(e) => setAction(e.target.value as keyof typeof ACTION_LABELS)}
+              onChange={(e) => setAction(e.target.value as keyof typeof actionLabels)}
               className={inputCls}
             >
-              {Object.entries(ACTION_LABELS).map(([k, v]) => (
+              {Object.entries(actionLabels).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
                 </option>
               ))}
             </select>
-            <span className="text-[12px] text-sa-muted">an</span>
+            <span className="text-[12px] text-sa-muted">{t("an", "to")}</span>
             <select value={targetTeam} onChange={(e) => setTargetTeam(e.target.value)} className={inputCls}>
               {TARGET_TEAMS.map((team) => (
                 <option key={team} value={team}>
-                  {team}
+                  {displayTeam(team, lang)}
                 </option>
               ))}
             </select>
 
             <Button type="submit" disabled={busy || !name.trim()} className="ml-auto px-4 py-1.5 text-[12.5px]">
-              <Plus className="size-3.5" /> Hinzufügen
+              <Plus className="size-3.5" /> {t("Hinzufügen", "Add")}
             </Button>
           </div>
         </form>
       </SettingBand>
 
       <SettingBand
-        title="Aktive Regeln"
+        title={t("Aktive Regeln", "Active rules")}
         description={
           rules === undefined
-            ? "Lade Regeln …"
+            ? t("Lade Regeln …", "Loading rules …")
             : rules.length === 0
-              ? "Noch keine eigenen Regeln angelegt."
-              : `${rules.filter((r) => r.active).length} von ${rules.length} aktiv.`
+              ? t("Noch keine eigenen Regeln angelegt.", "No custom rules created yet.")
+              : t(
+                  `${rules.filter((r) => r.active).length} von ${rules.length} aktiv.`,
+                  `${rules.filter((r) => r.active).length} of ${rules.length} active.`,
+                )
         }
       >
         {rules === undefined ? (
@@ -955,7 +1016,10 @@ function CustomRulesTab({ tab, onTabChange }: { tab: TabKey; onTabChange: (t: Ta
           </div>
         ) : rules.length === 0 ? (
           <div className="py-6 text-[13px] text-sa-muted">
-            Lege oben eine Regel an, z. B. einen Reminder wenn ein Gerät länger als 30 Min. aus ist.
+            {t(
+              "Lege oben eine Regel an, z. B. einen Reminder wenn ein Gerät länger als 30 Min. aus ist.",
+              "Create a rule above, e.g. a reminder when a device is offline for more than 30 min.",
+            )}
           </div>
         ) : (
           rules.map((r) => (
@@ -970,13 +1034,13 @@ function CustomRulesTab({ tab, onTabChange }: { tab: TabKey; onTabChange: (t: Ta
                 <div className="flex items-center gap-2">
                   <span className="text-[13.5px] font-medium text-sa-ink">{r.name}</span>
                   <span className="text-[11.5px] text-sa-muted">
-                    · {r.scope === "all" ? "Alle Apartments" : r.scope}
+                    · {r.scope === "all" ? t("Alle Apartments", "All apartments") : r.scope === "Wien" && lang === "en" ? "Vienna" : r.scope}
                   </span>
                 </div>
                 <p className="mt-0.5 text-[12px] text-sa-muted">
-                  Wenn {METRIC_LABELS[r.metric].label} {r.threshold} {METRIC_LABELS[r.metric].unit}
-                  {!r.metric.endsWith("_minutes") && r.durationMinutes > 0 ? ` (${r.durationMinutes} Min.)` : ""} →{" "}
-                  <span className="text-sa-ink">{ACTION_LABELS[r.action]}</span> an {r.targetTeam}
+                  {t("Wenn", "If")} {metricLabels[r.metric].label} {r.threshold} {metricLabels[r.metric].unit}
+                  {!r.metric.endsWith("_minutes") && r.durationMinutes > 0 ? ` (${r.durationMinutes} ${t("Min.", "min")})` : ""} →{" "}
+                  <span className="text-sa-ink">{actionLabels[r.action]}</span> {t("an", "to")} {displayTeam(r.targetTeam, lang)}
                 </p>
               </div>
               <div className="flex items-center gap-2.5">
@@ -988,7 +1052,7 @@ function CustomRulesTab({ tab, onTabChange }: { tab: TabKey; onTabChange: (t: Ta
                 <button
                   type="button"
                   onClick={() => void handleRemove(r._id)}
-                  title="Regel löschen"
+                  title={t("Regel löschen", "Delete rule")}
                   className="grid size-7 place-items-center rounded-full text-sa-muted transition-colors hover:bg-sa-red-soft hover:text-sa-red"
                 >
                   <Trash2 className="size-3.5" />

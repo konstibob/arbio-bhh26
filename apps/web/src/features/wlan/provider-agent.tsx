@@ -4,6 +4,9 @@ import { ChevronDown, ExternalLink, Loader2, Radio, RefreshCw, X } from "lucide-
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { formatTime } from "@/domain/format";
+import { cityLabel, tx, type Language } from "@/domain/i18n";
+import { useI18n } from "@/domain/store";
 import type { Apartment } from "@/domain/types";
 import type { Tone } from "@/features/apartments/condition";
 import { Button, Dot, toneText } from "@/ui/primitives";
@@ -28,16 +31,17 @@ function defaultProvider(apartment: Apartment): string {
   return pool[hash % pool.length]!;
 }
 
-function verdictMeta(verdict: Verdict, provider: string, city: string): { tone: Tone; label: string } {
+function verdictMeta(verdict: Verdict, provider: string, city: string, lang: Language): { tone: Tone; label: string } {
+  const c = cityLabel(city, lang);
   switch (verdict) {
     case "outage":
-      return { tone: "bad", label: `${provider}-Störung in ${city}` };
+      return { tone: "bad", label: tx(lang, `${provider}-Störung in ${c}`, `${provider} outage in ${c}`) };
     case "degraded":
-      return { tone: "warn", label: `${provider}: einzelne Meldungen` };
+      return { tone: "warn", label: tx(lang, `${provider}: einzelne Meldungen`, `${provider}: isolated reports`) };
     case "ok":
-      return { tone: "ok", label: `${provider}-Netz stabil` };
+      return { tone: "ok", label: tx(lang, `${provider}-Netz stabil`, `${provider} network stable`) };
     default:
-      return { tone: "idle", label: `${provider}-Status unklar` };
+      return { tone: "idle", label: tx(lang, `${provider}-Status unklar`, `${provider} status unclear`) };
   }
 }
 
@@ -49,10 +53,6 @@ function cleanHost(url: string) {
   } catch {
     return url;
   }
-}
-
-function formatClock(ts: number) {
-  return new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit" }).format(ts);
 }
 
 /**
@@ -68,6 +68,7 @@ export function ProviderAgentControl({
   address?: string;
   internetProvider?: string;
 }) {
+  const { lang, t } = useI18n();
   const provider = internetProvider?.trim() || defaultProvider(apartment);
   const checks = useQuery(api.providerStatus.listByUnit, { unitExternalId: apartment.id });
   const runCheck = useAction(api.providerStatus.check);
@@ -140,7 +141,7 @@ export function ProviderAgentControl({
         provider,
       });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Provider-Prüfung fehlgeschlagen");
+      toast.error(err instanceof Error ? err.message : t("Provider-Prüfung fehlgeschlagen", "Provider check failed"));
     } finally {
       setStarting(false);
     }
@@ -157,19 +158,19 @@ export function ProviderAgentControl({
     }
   };
 
-  const meta = latest?.verdict ? verdictMeta(latest.verdict, latest.provider, apartment.city) : null;
+  const meta = latest?.verdict ? verdictMeta(latest.verdict, latest.provider, apartment.city, lang) : null;
 
   return (
     <div ref={containerRef} className="relative inline-flex items-center">
       {isRunning ? (
         <span className="inline-flex items-center gap-2 rounded-full bg-sa-brand/10 py-1 pr-1.5 pl-3.5 text-[12px] text-sa-brand transition-all duration-300 animate-in fade-in slide-in-from-bottom-1">
           <Loader2 className="size-3.5 animate-spin" />
-          Prüfe {provider}-Netz…
+          {t(`Prüfe ${provider}-Netz…`, `Checking ${provider} network…`)}
           <button
             type="button"
             onClick={abort}
-            title="Prüfung abbrechen"
-            aria-label="Prüfung abbrechen"
+            title={t("Prüfung abbrechen", "Cancel check")}
+            aria-label={t("Prüfung abbrechen", "Cancel check")}
             className="rounded-full p-1 text-sa-brand/70 transition-colors hover:bg-sa-brand/15 hover:text-sa-brand"
           >
             <X className="size-3" />
@@ -184,13 +185,13 @@ export function ProviderAgentControl({
           >
             <Dot tone={meta.tone} />
             <span className={toneText(meta.tone)}>{meta.label}</span>
-            <span className="text-[11px] text-sa-muted">{formatClock(latest.finishedAt ?? latest.startedAt)}</span>
+            <span className="text-[11px] text-sa-muted">{formatTime(latest.finishedAt ?? latest.startedAt, lang)}</span>
             <ChevronDown className={`size-3.5 text-sa-muted transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
           </button>
           <button
             type="button"
             onClick={trigger}
-            title={`${provider}-Netz erneut prüfen`}
+            title={t(`${provider}-Netz erneut prüfen`, `Re-check ${provider} network`)}
             className="rounded-full p-1 text-sa-muted transition-colors hover:bg-sa-chip hover:text-sa-ink"
           >
             <RefreshCw className="size-3" />
@@ -198,28 +199,28 @@ export function ProviderAgentControl({
         </div>
       ) : (
         <Button onClick={trigger} variant="ghost" className="px-3.5 py-1.5 text-[12px]">
-          <Radio className="size-3.5 text-sa-brand" /> {provider}-Netz prüfen
+          <Radio className="size-3.5 text-sa-brand" /> {t(`${provider}-Netz prüfen`, `Check ${provider} network`)}
         </Button>
       )}
 
       {open && latest?.status === "done" && meta && (
         <div
           role="dialog"
-          aria-label={`Provider-Status ${latest.provider}`}
+          aria-label={t(`Provider-Status ${latest.provider}`, `Provider status ${latest.provider}`)}
           className="absolute top-full left-0 z-30 mt-2 w-[380px] max-w-[calc(100vw-2rem)] rounded-2xl border border-sa-line bg-sa-card p-4 shadow-lg transition-all duration-150 animate-in fade-in zoom-in-95"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-[12px]">
               <Dot tone={meta.tone} />
               <span className={`font-medium ${toneText(meta.tone)}`}>
-                {latest.provider} · {apartment.city}
+                {latest.provider} · {cityLabel(apartment.city, lang)}
               </span>
-              <span className="text-[11px] text-sa-muted">{formatClock(latest.finishedAt ?? latest.startedAt)}</span>
+              <span className="text-[11px] text-sa-muted">{formatTime(latest.finishedAt ?? latest.startedAt, lang)}</span>
             </div>
             <button
               type="button"
               onClick={() => setOpen(false)}
-              aria-label="Schließen"
+              aria-label={t("Schließen", "Close")}
               className="rounded-full p-1 text-sa-muted hover:bg-sa-chip hover:text-sa-ink"
             >
               <X className="size-3.5" />

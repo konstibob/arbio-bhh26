@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 
-import { DAY, HOUR, formatDay, formatTime } from "@/domain/format";
+import { DAY, HOUR, formatDay, formatTemp, formatTime } from "@/domain/format";
+import { rangeLabel, type Language } from "@/domain/i18n";
+import { useI18n } from "@/domain/store";
 import { Card } from "@/ui/primitives";
 
 import { RANGES, type RangeKey } from "./wlan";
@@ -87,6 +89,7 @@ function buildClimateBuckets(
   }
 
   // Deterministische, realistische Tageskurve falls noch keine historischen Klima-Messwerte vorliegen.
+  const safeBaseTempC = Number.isFinite(baseTempC) ? baseTempC : 21;
   const phase = seedHash(apartmentId) * Math.PI * 2;
   const baseHum = 47 + Math.round(seedHash(`${apartmentId}-hum`) * 10);
 
@@ -97,7 +100,7 @@ function buildClimateBuckets(
     const hourOfDay = ((tStart / HOUR) % 24 + 24) % 24;
     const diurnal = Math.sin(((hourOfDay - 9) / 24) * Math.PI * 2) * 1.15;
     const ripple = Math.sin(i * 0.45 + phase) * 0.25;
-    const temperatureC = Math.round((baseTempC + diurnal + ripple) * 10) / 10;
+    const temperatureC = Math.round((safeBaseTempC + diurnal + ripple) * 10) / 10;
     const humidityPct = Math.round(Math.max(30, Math.min(75, baseHum - diurnal * 2.4 + Math.cos(i * 0.35 + phase) * 2)));
     return { start: tStart, end: tEnd, temperatureC, humidityPct };
   });
@@ -115,12 +118,12 @@ function buildClimateBuckets(
   return generated;
 }
 
-function ticks(range: RangeKey, start: number, end: number) {
+function ticks(range: RangeKey, start: number, end: number, lang: Language) {
   const step = range === "24h" ? 6 * HOUR : range === "7d" ? DAY : 5 * DAY;
   const offset = new Date(start).getTimezoneOffset() * 60_000;
   const out: { at: number; label: string }[] = [];
   for (let t = Math.ceil((start - offset) / step) * step + offset; t < end - step / 3; t += step) {
-    out.push({ at: t, label: range === "24h" ? formatTime(t) : formatDay(t) });
+    out.push({ at: t, label: range === "24h" ? formatTime(t, lang) : formatDay(t, lang) });
   }
   return out;
 }
@@ -153,6 +156,7 @@ export function ClimatePanel({
   now: number;
   range: RangeKey;
 }) {
+  const { lang, t } = useI18n();
   const points = useMemo(
     () => buildClimateBuckets(readings, now, range, apartmentId, baseTempC),
     [readings, now, range, apartmentId, baseTempC],
@@ -180,13 +184,15 @@ export function ClimatePanel({
     <Card className="p-6">
       <div className="flex flex-wrap items-center gap-3">
         <div>
-          <div className="text-[15px]">Temperatur &amp; Luftfeuchtigkeit</div>
+          <div className="text-[15px]">{t("Temperatur & Luftfeuchtigkeit", "Temperature & humidity")}</div>
           <div className="text-[12px] text-sa-muted">
-            {latest?.temperatureC !== null && latest?.temperatureC !== undefined ? `${latest.temperatureC.toFixed(1).replace(".", ",")} °C` : "–"}
+            {latest?.temperatureC !== null && latest?.temperatureC !== undefined ? `${formatTemp(latest.temperatureC, lang)} °C` : "–"}
             {" · "}
-            {latest?.humidityPct !== null && latest?.humidityPct !== undefined ? `${latest.humidityPct} % Luftfeuchtigkeit` : "–"}
+            {latest?.humidityPct !== null && latest?.humidityPct !== undefined
+              ? `${latest.humidityPct} % ${t("Luftfeuchtigkeit", "humidity")}`
+              : "–"}
             {" · "}
-            {RANGES[range].label}
+            {rangeLabel(range, lang)}
           </div>
         </div>
       </div>
@@ -257,11 +263,13 @@ export function ClimatePanel({
                 }
               >
                 <div className="text-sa-muted">
-                  {range === "24h" ? formatTime(hovered.start) : `${formatDay(hovered.start)} · ${formatTime(hovered.start)}`}
+                  {range === "24h"
+                    ? formatTime(hovered.start, lang)
+                    : `${formatDay(hovered.start, lang)} · ${formatTime(hovered.start, lang)}`}
                 </div>
                 <div className="mt-0.5 flex items-center gap-3">
                   {hovered.temperatureC !== null && (
-                    <span className="font-medium text-[#b45309]">{hovered.temperatureC.toFixed(1).replace(".", ",")} °C</span>
+                    <span className="font-medium text-[#b45309]">{formatTemp(hovered.temperatureC, lang)} °C</span>
                   )}
                   {hovered.humidityPct !== null && (
                     <span className="font-medium text-[#0369a1]">{hovered.humidityPct} %</span>
@@ -278,20 +286,20 @@ export function ClimatePanel({
         </div>
 
         <div className="relative mr-[56px] ml-[66px] h-6 text-[12px] text-sa-muted">
-          {ticks(range, start, end).map((t) => (
-            <span key={t.at} className="absolute -translate-x-1/2" style={{ left: `${(xOfTime(t.at) / W) * 100}%` }}>
-              {t.label}
+          {ticks(range, start, end, lang).map((tick) => (
+            <span key={tick.at} className="absolute -translate-x-1/2" style={{ left: `${(xOfTime(tick.at) / W) * 100}%` }}>
+              {tick.label}
             </span>
           ))}
-          <span className="absolute right-0">Jetzt</span>
+          <span className="absolute right-0">{t("Jetzt", "Now")}</span>
         </div>
 
         <div className="mt-4 flex justify-center gap-6 text-[12px] text-sa-muted">
           <span className="flex items-center gap-2">
-            <span className="h-0.5 w-4 bg-[#d97706]" /> Temperatur (°C)
+            <span className="h-0.5 w-4 bg-[#d97706]" /> {t("Temperatur (°C)", "Temperature (°C)")}
           </span>
           <span className="flex items-center gap-2">
-            <span className="h-0.5 w-4 bg-[#0284c7]" /> Luftfeuchtigkeit (%)
+            <span className="h-0.5 w-4 bg-[#0284c7]" /> {t("Luftfeuchtigkeit (%)", "Humidity (%)")}
           </span>
         </div>
       </div>

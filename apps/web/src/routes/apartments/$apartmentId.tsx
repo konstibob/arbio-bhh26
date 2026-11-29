@@ -7,10 +7,11 @@ import { toast } from "sonner";
 
 import { LiveLoader } from "@/components/loader";
 import { measurementsFor } from "@/domain/demo-data";
-import { DAY, HOUR } from "@/domain/format";
+import { DAY, HOUR, formatTemp } from "@/domain/format";
+import { originLabel } from "@/domain/i18n";
 import { toMeasurements } from "@/domain/live";
-import { ORIGIN_LABEL, parseDetailSearch, type DetailSearch } from "@/domain/search";
-import { useApartments, useSensarbio } from "@/domain/store";
+import { parseDetailSearch, type DetailSearch } from "@/domain/search";
+import { useApartments, useI18n, useSensarbio } from "@/domain/store";
 import type { Measurement } from "@/domain/types";
 import { ApartmentHealth } from "@/features/apartments/apartment-tile";
 import { useRequestReading } from "@/features/devices/request-reading";
@@ -32,6 +33,7 @@ function ApartmentDetailPage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const { state } = useSensarbio();
+  const { lang, t } = useI18n();
   const apartment = useApartments().find((a) => a.id === apartmentId);
   const units = useQuery(api.units.list);
   const removeUnit = useMutation(api.units.remove);
@@ -72,7 +74,7 @@ function ApartmentDetailPage() {
     return (
       <>
         <BackLink search={search} />
-        <p className="mt-10 text-[14px] text-sa-muted">Apartment nicht gefunden.</p>
+        <p className="mt-10 text-[14px] text-sa-muted">{t("Apartment nicht gefunden.", "Apartment not found.")}</p>
       </>
     );
   }
@@ -98,7 +100,8 @@ function ApartmentDetailPage() {
       setPingingMock(false);
       const ok = apartment.condition.tone === "ok";
       const jitter = Math.round((Math.random() - 0.5) * 6) / 10;
-      const freshTemp = Math.round((apartment.temperatureC + jitter) * 10) / 10;
+      const baseTemp = Number.isFinite(apartment.temperatureC) ? apartment.temperatureC : 21;
+      const freshTemp = Math.round((baseTemp + jitter) * 10) / 10;
       const freshHum = Math.round(48 + Math.random() * 10);
       const ts = now;
       setMockPings((prev) => [
@@ -122,20 +125,34 @@ function ApartmentDetailPage() {
       ]);
       if (ok) {
         toast.success(
-          `Neuer Messwert empfangen · WLAN OK · ${freshTemp.toFixed(1).replace(".", ",")} °C · ${freshHum} %`,
+          t(
+            `Neuer Messwert empfangen · WLAN OK · ${formatTemp(freshTemp, lang)} °C · ${freshHum} %`,
+            `New reading received · Wi-Fi OK · ${formatTemp(freshTemp, lang)} °C · ${freshHum}%`,
+          ),
         );
       } else {
         toast.error(
-          `Neuer Messwert empfangen · ${apartment.condition.label} · ${freshTemp.toFixed(1).replace(".", ",")} °C · ${freshHum} %`,
+          t(
+            `Neuer Messwert empfangen · ${apartment.condition.label} · ${formatTemp(freshTemp, lang)} °C · ${freshHum} %`,
+            `New reading received · ${apartment.condition.label} · ${formatTemp(freshTemp, lang)} °C · ${freshHum}%`,
+          ),
         );
       }
     }
   };
 
   const confirmRemove = async () => {
-    if (!window.confirm(`„${apartment.name}“ löschen? Zugeordnete Geräte werden frei.`)) return;
+    if (
+      !window.confirm(
+        t(
+          `„${apartment.name}“ löschen? Zugeordnete Geräte werden frei.`,
+          `Delete "${apartment.name}"? Assigned devices will be unassigned.`,
+        ),
+      )
+    )
+      return;
     await removeUnit({ externalId: apartment.id });
-    toast.success(`${apartment.name} gelöscht`);
+    toast.success(t(`${apartment.name} gelöscht`, `${apartment.name} deleted`));
     void navigate({ to: "/apartments", search: { city: search.city, zustand: search.zustand } });
   };
 
@@ -147,14 +164,14 @@ function ApartmentDetailPage() {
           {(canRefreshLive || isMockApartment) && (
             <Button variant="ghost" onClick={refreshOrPing} disabled={refreshing} className="px-4 py-2 text-[13px]">
               <RefreshCw className={`size-4 ${refreshing ? "animate-spin" : ""}`} />
-              {canRefreshLive ? "Daten aktualisieren" : "Gerät anpingen"}
+              {canRefreshLive ? t("Daten aktualisieren", "Refresh data") : t("Gerät anpingen", "Ping device")}
             </Button>
           )}
           {apartment.createdInApp && (
             <button
               type="button"
               onClick={confirmRemove}
-              title="Apartment löschen"
+              title={t("Apartment löschen", "Delete apartment")}
               className="rounded-full p-2 text-sa-muted hover:bg-sa-chip hover:text-sa-red"
             >
               <Trash2 className="size-4" />
@@ -201,11 +218,12 @@ function ApartmentDetailPage() {
 
 /** Zurück zur Herkunftsliste, mit den dort gesetzten Filtern. */
 function BackLink({ search }: { search: DetailSearch }) {
+  const { lang } = useI18n();
   const from = search.from ?? "uebersicht";
   const className = "inline-flex items-center gap-1.5 text-[13px] text-sa-muted hover:text-sa-ink";
   const label = (
     <>
-      <ArrowLeft className="size-3.5" /> {ORIGIN_LABEL[from]}
+      <ArrowLeft className="size-3.5" /> {originLabel(from, lang)}
     </>
   );
   if (from === "tickets")

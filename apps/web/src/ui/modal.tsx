@@ -1,6 +1,8 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 
+import { useI18n } from "@/domain/store";
+
 /** Popup auf Basis von `<dialog>`: Escape und Klick neben das Fenster schließen es. */
 export function Modal({
   open,
@@ -13,6 +15,7 @@ export function Modal({
   title: ReactNode;
   children: ReactNode;
 }) {
+  const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -37,7 +40,7 @@ export function Modal({
             <button
               type="button"
               onClick={onClose}
-              title="Schließen"
+              title={t("Schließen", "Close")}
               className="ml-auto rounded-full p-1.5 text-sa-muted hover:bg-sa-chip hover:text-sa-ink"
             >
               <X className="size-4" />

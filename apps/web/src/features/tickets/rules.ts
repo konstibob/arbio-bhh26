@@ -1,4 +1,5 @@
 import { MINUTE, PRIORITY_LABEL, TEAM_LABEL, formatTime } from "@/domain/format";
+import { teamLabel, tx, type Language } from "@/domain/i18n";
 import type { Apartment, Measurement, Priority, Team, Ticket, TicketEvent, TicketStage } from "@/domain/types";
 
 const STAGE_ORDER: TicketStage[] = ["erkannt", "diagnose", "einsatz", "pruefung", "abgeschlossen"];
@@ -203,13 +204,14 @@ export interface Workflow {
 }
 
 /** Nächste automatische Regel: wann sie greift und wohin der Fall dann geht. */
-export function nextWorkflow(ticket: Ticket): Workflow | undefined {
+export function nextWorkflow(ticket: Ticket, lang: Language = "de"): Workflow | undefined {
   const rule = ticket.nextRule;
   if (!isOpen(ticket) || !rule || !ticket.handover || ticket.handover.acceptedAt) return undefined;
   const fired = ticket.firedRuleIds.includes(rule.id);
+  const recipient = teamLabel(rule.recipient, lang);
   return {
     at: ticket.handover.acceptBy,
-    label: fired ? `${TEAM_LABEL[rule.recipient]} informiert` : `→ ${TEAM_LABEL[rule.recipient]}`,
+    label: fired ? tx(lang, `${recipient} informiert`, `${recipient} notified`) : `→ ${recipient}`,
     fired,
     isProposal: rule.isProposal,
   };
@@ -274,11 +276,13 @@ export function recordControlTest(ticket: Ticket, ok: boolean, now: number): Tic
   );
 }
 
-export function closeBlockers(ticket: Ticket): string[] {
+export function closeBlockers(ticket: Ticket, lang: Language = "de"): string[] {
   const blockers: string[] = [];
-  if (ticket.controlTestsPassed < CONTROL_TESTS_REQUIRED)
-    blockers.push(`${CONTROL_TESTS_REQUIRED - ticket.controlTestsPassed} Kontrolltest(s) fehlen`);
-  if (!ticket.guestInformedAt) blockers.push("Gast noch nicht informiert");
+  if (ticket.controlTestsPassed < CONTROL_TESTS_REQUIRED) {
+    const missing = CONTROL_TESTS_REQUIRED - ticket.controlTestsPassed;
+    blockers.push(tx(lang, `${missing} Kontrolltest(s) fehlen`, `${missing} control test${missing === 1 ? "" : "s"} remaining`));
+  }
+  if (!ticket.guestInformedAt) blockers.push(tx(lang, "Gast noch nicht informiert", "Guest not yet informed"));
   return blockers;
 }
 

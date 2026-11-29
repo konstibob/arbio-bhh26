@@ -8,7 +8,8 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type { UnitRow } from "@/domain/live";
-import { formatDateTime } from "@/domain/format";
+import { formatDateTime, formatSignedTemp, formatTemp } from "@/domain/format";
+import { useI18n } from "@/domain/store";
 import { humidityDrops, sensorHealth, temperatureBand } from "./sensor-health";
 import { useRequestReading } from "./request-reading";
 import { UnitSelect } from "./unit-select";
@@ -17,26 +18,20 @@ import { Button, Card } from "@/ui/primitives";
 
 type Sensor = FunctionReturnType<typeof api.sensors.list>[number];
 
-const degrees = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const signedDegrees = new Intl.NumberFormat("de-DE", {
-  minimumFractionDigits: 1,
-  maximumFractionDigits: 1,
-  signDisplay: "exceptZero",
-});
-
 function ReadingsTable({ sensorId }: { sensorId: Sensor["_id"] }) {
+  const { lang, t } = useI18n();
   const rows = useQuery(api.sensors.readings, { sensorId, limit: 100, includeLan: true });
-  if (rows === undefined) return <p className="px-4 py-3 text-[13px] text-sa-muted">Lade Messungen …</p>;
-  if (rows.length === 0) return <p className="px-4 py-3 text-[13px] text-sa-muted">Noch keine Messungen.</p>;
+  if (rows === undefined) return <p className="px-4 py-3 text-[13px] text-sa-muted">{t("Lade Messungen …", "Loading readings …")}</p>;
+  if (rows.length === 0) return <p className="px-4 py-3 text-[13px] text-sa-muted">{t("Noch keine Messungen.", "No readings yet.")}</p>;
   return (
     <div className="max-h-[320px] overflow-auto">
       <table className="w-full text-[13px]">
         <thead className="sticky top-0 bg-sa-card text-left font-mono text-[11px] tracking-wide text-sa-muted uppercase">
           <tr className="border-b border-sa-line">
-            <th className="px-4 py-2 font-normal">Messzeit</th>
+            <th className="px-4 py-2 font-normal">{t("Messzeit", "Measured")}</th>
             <th className="px-4 py-2 font-normal">Internet</th>
-            <th className="px-4 py-2 font-normal">Temperatur</th>
-            <th className="px-4 py-2 font-normal">Feuchtigkeit</th>
+            <th className="px-4 py-2 font-normal">{t("Temperatur", "Temperature")}</th>
+            <th className="px-4 py-2 font-normal">{t("Feuchtigkeit", "Humidity")}</th>
             <th className="px-4 py-2 font-normal">RSSI</th>
           </tr>
         </thead>
@@ -44,20 +39,23 @@ function ReadingsTable({ sensorId }: { sensorId: Sensor["_id"] }) {
           {rows.map((r) => (
             <tr key={r._id} className="border-b border-sa-line/70 last:border-b-0">
               <td className="px-4 py-1.5">
-                {formatDateTime(r.measuredAt ?? r.observedAt)}
+                {formatDateTime(r.measuredAt ?? r.observedAt, lang)}
                 {r.source === "lan" && (
                   <span
                     className="block text-[11px] text-sa-muted"
-                    title="Zeit der Antwort im WLAN. Der ESP aktualisiert seine Klimawerte einmal pro Minute."
+                    title={t(
+                      "Zeit der Antwort im WLAN. Der ESP aktualisiert seine Klimawerte einmal pro Minute.",
+                      "Local Wi-Fi response time. The ESP refreshes climate values once per minute.",
+                    )}
                   >
-                    WLAN-Abruf
+                    {t("WLAN-Abruf", "Wi-Fi poll")}
                   </span>
                 )}
               </td>
               <td className={cn("px-4 py-1.5", r.internetOk === false && "font-medium text-sa-red", r.internetOk && "text-[#2f6634]")}>
-                {r.internetOk === undefined ? "–" : r.internetOk ? "OK" : "Fehler"}
+                {r.internetOk === undefined ? "–" : r.internetOk ? "OK" : t("Fehler", "Failed")}
               </td>
-              <td className="px-4 py-1.5 tabular-nums">{r.temperatureC === undefined ? "–" : `${degrees.format(r.temperatureC)} °C`}</td>
+              <td className="px-4 py-1.5 tabular-nums">{r.temperatureC === undefined ? "–" : `${formatTemp(r.temperatureC, lang)} °C`}</td>
               <td className="px-4 py-1.5 text-sa-muted tabular-nums">
                 {typeof r.extra?.humidityPct === "number" ? `${Math.round(r.extra.humidityPct)} %` : "–"}
               </td>
@@ -74,6 +72,7 @@ function ReadingsTable({ sensorId }: { sensorId: Sensor["_id"] }) {
 
 /** Kompakter − / + Stepper für den Temperatur-Offset mit Auto-Save. */
 function OffsetStepper({ sensor }: { sensor: Sensor }) {
+  const { lang, t } = useI18n();
   const saveOffset = useMutation(api.sensors.setTemperatureOffset);
   const saved = sensor.temperatureOffsetC ?? 0;
   const [localOffset, setLocalOffset] = useState(saved);
@@ -104,15 +103,21 @@ function OffsetStepper({ sensor }: { sensor: Sensor }) {
       } catch {
         setStatus("idle");
         setLocalOffset(saved);
-        toast.error("Temperatur-Offset konnte nicht gespeichert werden.");
+        toast.error(t("Temperatur-Offset konnte nicht gespeichert werden.", "Could not save temperature offset."));
       }
     }, 400);
   };
 
   const title =
     sensor.rawTemperatureC !== undefined
-      ? `Rohwert ${degrees.format(sensor.rawTemperatureC)} °C · Offset ${signedDegrees.format(localOffset)} °C`
-      : `Temperatur-Offset ${signedDegrees.format(localOffset)} °C`;
+      ? t(
+          `Rohwert ${formatTemp(sensor.rawTemperatureC, lang)} °C · Offset ${formatSignedTemp(localOffset, lang)} °C`,
+          `Raw ${formatTemp(sensor.rawTemperatureC, lang)} °C · Offset ${formatSignedTemp(localOffset, lang)} °C`,
+        )
+      : t(
+          `Temperatur-Offset ${formatSignedTemp(localOffset, lang)} °C`,
+          `Temperature offset ${formatSignedTemp(localOffset, lang)} °C`,
+        );
 
   return (
     <div className="flex items-center gap-1.5" title={title}>
@@ -120,24 +125,24 @@ function OffsetStepper({ sensor }: { sensor: Sensor }) {
         <button
           type="button"
           onClick={() => step(-0.1)}
-          aria-label="Temperatur-Offset verringern"
+          aria-label={t("Temperatur-Offset verringern", "Decrease temperature offset")}
           className="grid size-6 place-items-center text-sa-muted transition-colors hover:bg-sa-bg hover:text-sa-ink"
         >
           <Minus className="size-3" />
         </button>
         <span className="min-w-[46px] border-x border-sa-line px-1.5 text-center font-mono text-[11px] font-semibold text-sa-brand tabular-nums">
-          {signedDegrees.format(localOffset)}°
+          {formatSignedTemp(localOffset, lang)}°
         </span>
         <button
           type="button"
           onClick={() => step(0.1)}
-          aria-label="Temperatur-Offset erhöhen"
+          aria-label={t("Temperatur-Offset erhöhen", "Increase temperature offset")}
           className="grid size-6 place-items-center text-sa-muted transition-colors hover:bg-sa-bg hover:text-sa-ink"
         >
           <Plus className="size-3" />
         </button>
       </div>
-      {status === "saved" && <Check className="size-3.5 text-[#2f6634]" aria-label="Gespeichert" />}
+      {status === "saved" && <Check className="size-3.5 text-[#2f6634]" aria-label={t("Gespeichert", "Saved")} />}
     </div>
   );
 }
@@ -154,6 +159,7 @@ function shortUrlPath(url: string) {
 
 /** Instrumenten-Kachel: kompakt, visuell, ohne Text-Ballast. */
 export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: UnitRow[] | undefined; now: number }) {
+  const { lang, t } = useI18n();
   const remove = useMutation(api.sensors.remove);
   const assign = useMutation(api.sensors.assign);
   const sendTestMutation = useMutation(api.sensors.sendTestReading);
@@ -180,30 +186,37 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
   const wifiLabel = !health.sending
     ? "Offline"
     : health.wifi === "good"
-      ? "Stabil"
+      ? t("Stabil", "Stable")
       : health.wifi === "weak"
-        ? "Schwach"
+        ? t("Schwach", "Weak")
         : health.wifi === "off"
-          ? "Ausfall"
-          : "Unbekannt";
+          ? t("Ausfall", "Outage")
+          : t("Unbekannt", "Unknown");
 
   const wifiSub = !health.sending
-    ? "Kein Signal"
+    ? t("Kein Signal", "No signal")
     : health.rssi !== undefined
       ? `${health.rssi} dBm`
       : sensor.latest?.internetOk === false
-        ? "Fehltest"
+        ? t("Fehltest", "Failed test")
         : health.wifi === "good"
-          ? "Verbunden"
+          ? t("Verbunden", "Connected")
           : "–";
 
-  const humSub = humDrops === 3 ? "Schimmelgefahr" : humDrops === 2 ? "Erhöht" : humDrops === 1 ? "Optimal" : "–";
+  const humSub =
+    humDrops === 3
+      ? t("Schimmelgefahr", "Mold risk")
+      : humDrops === 2
+        ? t("Erhöht", "Elevated")
+        : humDrops === 1
+          ? "Optimal"
+          : "–";
 
   const copyUrl = async () => {
     if (!sensor.ingestUrl) return;
     await navigator.clipboard.writeText(sensor.ingestUrl);
     setCopied(true);
-    toast.success("Empfangs-URL kopiert");
+    toast.success(t("Empfangs-URL kopiert", "Ingest URL copied"));
     setTimeout(() => setCopied(false), 1600);
   };
 
@@ -226,7 +239,7 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
           if (res.ok) {
             const body = (await res.json()) as { ok: boolean; error?: string };
             if (body.ok) {
-              toast.success("Testmessung angekommen");
+              toast.success(t("Testmessung angekommen", "Test reading received"));
               return;
             }
           }
@@ -235,9 +248,9 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
         }
       }
       await sendTestMutation({ sensorId: sensor._id });
-      toast.success("Testmessung angekommen");
+      toast.success(t("Testmessung angekommen", "Test reading received"));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Testmessung fehlgeschlagen");
+      toast.error(error instanceof Error ? error.message : t("Testmessung fehlgeschlagen", "Test reading failed"));
     } finally {
       setSending(false);
     }
@@ -246,17 +259,22 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
   const changeUnit = async (unitExternalId: string | undefined) => {
     try {
       await assign({ sensorId: sensor._id, unitExternalId });
-      toast.success(unitExternalId ? "Wohnung zugeordnet" : "Zuordnung entfernt");
+      toast.success(unitExternalId ? t("Wohnung zugeordnet", "Apartment assigned") : t("Zuordnung entfernt", "Assignment removed"));
       if (unitExternalId && sensor.hardwareId && import.meta.env.DEV) await request(sensor.hardwareId);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Zuordnen fehlgeschlagen");
+      toast.error(error instanceof Error ? error.message : t("Zuordnen fehlgeschlagen", "Assignment failed"));
     }
   };
 
   const confirmRemove = async () => {
-    if (!window.confirm(`„${sensor.name}“ und alle Messungen löschen?`)) return;
+    if (
+      !window.confirm(
+        t(`„${sensor.name}“ und alle Messungen löschen?`, `Delete "${sensor.name}" and all its readings?`),
+      )
+    )
+      return;
     await remove({ sensorId: sensor._id });
-    toast.success(`${sensor.name} gelöscht`);
+    toast.success(t(`${sensor.name} gelöscht`, `${sensor.name} deleted`));
   };
 
   return (
@@ -279,7 +297,7 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
                 to="/apartments/$apartmentId"
                 params={{ apartmentId: sensor.unit.externalId }}
                 search={{ from: "apartments" }}
-                title="Apartment öffnen"
+                title={t("Apartment öffnen", "Open apartment")}
                 className="grid size-7 place-items-center rounded-full text-sa-muted transition-colors hover:bg-sa-chip hover:text-sa-ink"
               >
                 <ExternalLink className="size-3.5" />
@@ -288,7 +306,7 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
             <button
               type="button"
               onClick={confirmRemove}
-              title="Gerät löschen"
+              title={t("Gerät löschen", "Delete device")}
               className="grid size-7 place-items-center rounded-full text-sa-muted transition-colors hover:bg-sa-chip hover:text-sa-red"
             >
               <Trash2 className="size-3.5" />
@@ -299,7 +317,7 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
         {/* 3 Instrumenten-Kacheln: Temperatur (+ Offset-Stepper), WLAN, Feuchte */}
         <div className="grid grid-cols-3 gap-2.5">
           <div className="flex flex-col justify-between gap-2 rounded-xl bg-sa-bg/85 p-3">
-            <span className="font-mono text-[10px] tracking-[0.06em] text-sa-muted uppercase">Temperatur</span>
+            <span className="font-mono text-[10px] tracking-[0.06em] text-sa-muted uppercase">{t("Temperatur", "Temperature")}</span>
             <div
               className={cn(
                 "text-[20px] font-semibold leading-none tracking-[-0.02em] tabular-nums",
@@ -308,13 +326,13 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
                 !tempBand && "text-sa-muted",
               )}
             >
-              {health.temperature === undefined ? "–" : `${degrees.format(health.temperature)} °C`}
+              {health.temperature === undefined ? "–" : `${formatTemp(health.temperature, lang)} °C`}
             </div>
             <OffsetStepper sensor={sensor} />
           </div>
 
           <div className="flex flex-col justify-between gap-2 rounded-xl bg-sa-bg/85 p-3">
-            <span className="font-mono text-[10px] tracking-[0.06em] text-sa-muted uppercase">WLAN</span>
+            <span className="font-mono text-[10px] tracking-[0.06em] text-sa-muted uppercase">{t("WLAN", "Wi-Fi")}</span>
             <div
               className={cn(
                 "text-[17px] font-semibold leading-none tracking-[-0.01em]",
@@ -330,7 +348,7 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
           </div>
 
           <div className="flex flex-col justify-between gap-2 rounded-xl bg-sa-bg/85 p-3">
-            <span className="font-mono text-[10px] tracking-[0.06em] text-sa-muted uppercase">Feuchtigkeit</span>
+            <span className="font-mono text-[10px] tracking-[0.06em] text-sa-muted uppercase">{t("Feuchtigkeit", "Humidity")}</span>
             <div
               className={cn(
                 "text-[20px] font-semibold leading-none tracking-[-0.02em] tabular-nums",
@@ -351,7 +369,7 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
             <button
               type="button"
               onClick={copyUrl}
-              title={`POST-URL kopieren: ${sensor.ingestUrl}`}
+              title={`${t("POST-URL kopieren", "Copy POST URL")}: ${sensor.ingestUrl}`}
               className="inline-flex max-w-[230px] items-center gap-1.5 rounded-lg bg-sa-bg px-2.5 py-1.5 font-mono text-[11.5px] text-sa-muted transition-colors hover:bg-sa-chip hover:text-sa-ink"
             >
               <Link2 className="size-3.5 shrink-0" />
@@ -361,18 +379,18 @@ export function SensorCard({ sensor, units, now }: { sensor: Sensor; units: Unit
           ) : sensor.hardwareId && import.meta.env.DEV ? (
             <Button variant="ghost" className="py-1 text-[12px]" disabled={refreshing} onClick={() => void request(sensor.hardwareId!)}>
               <RefreshCw className={cn("size-3.5", refreshing && "animate-spin")} />
-              Jetzt abrufen
+              {t("Jetzt abrufen", "Poll now")}
             </Button>
           ) : (
-            <span className="font-mono text-[11px] text-sa-muted">Hardware-Sensor</span>
+            <span className="font-mono text-[11px] text-sa-muted">{t("Hardware-Sensor", "Hardware sensor")}</span>
           )}
 
           <div className="flex items-center gap-1.5">
             <Button variant="ghost" className="py-1 text-[12px]" onClick={sendTest} disabled={sending}>
-              {sending ? "Sende …" : "Test"}
+              {sending ? t("Sende …", "Sending …") : "Test"}
             </Button>
             <Button variant="ghost" className="py-1 text-[12px]" onClick={() => setShowReadings((v) => !v)}>
-              {showReadings ? "Messungen ▴" : "Messungen"}
+              {showReadings ? t("Messungen ▴", "Readings ▴") : t("Messungen", "Readings")}
             </Button>
           </div>
         </div>

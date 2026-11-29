@@ -1,8 +1,10 @@
 import { useMemo, useState } from "react";
 
 import { DAY, HOUR, formatDay, formatTime } from "@/domain/format";
+import { rangeBucketLabel, type Language } from "@/domain/i18n";
+import { useI18n } from "@/domain/store";
 import type { Measurement, SlotState } from "@/domain/types";
-import { RANGES, bucketize, type Bucket, type RangeKey } from "@/features/wlan/wlan";
+import { bucketize, type Bucket, type RangeKey } from "@/features/wlan/wlan";
 
 const W = 1000;
 const H = 120;
@@ -27,17 +29,18 @@ function toRuns(buckets: Bucket[]): Run[] {
   return runs;
 }
 
-function ticks(range: RangeKey, start: number, end: number) {
+function ticks(range: RangeKey, start: number, end: number, lang: Language) {
   const step = range === "24h" ? 6 * HOUR : range === "7d" ? DAY : 5 * DAY;
   const offset = new Date(start).getTimezoneOffset() * 60_000;
   const out: { at: number; label: string }[] = [];
   for (let t = Math.ceil((start - offset) / step) * step + offset; t < end - step / 3; t += step) {
-    out.push({ at: t, label: range === "24h" ? formatTime(t) : formatDay(t) });
+    out.push({ at: t, label: range === "24h" ? formatTime(t, lang) : formatDay(t, lang) });
   }
   return out;
 }
 
 export function WlanChart({ measurements, now, range }: { measurements: Measurement[]; now: number; range: RangeKey }) {
+  const { lang, t } = useI18n();
   const buckets = useMemo(() => bucketize(measurements, now, range), [measurements, now, range]);
   const [hover, setHover] = useState<number | null>(null);
 
@@ -125,21 +128,21 @@ export function WlanChart({ measurements, now, range }: { measurements: Measurem
       </div>
 
       <div className="relative ml-[76px] h-6 text-[12px] text-sa-muted">
-        {ticks(range, start, end).map((t) => (
-          <span key={t.at} className="absolute -translate-x-1/2" style={{ left: `${(xOfTime(t.at) / W) * 100}%` }}>
-            {t.label}
+        {ticks(range, start, end, lang).map((tick) => (
+          <span key={tick.at} className="absolute -translate-x-1/2" style={{ left: `${(xOfTime(tick.at) / W) * 100}%` }}>
+            {tick.label}
           </span>
         ))}
-        <span className="absolute right-0">Jetzt</span>
+        <span className="absolute right-0">{t("Jetzt", "Now")}</span>
       </div>
 
       <div className="mt-4 flex justify-center gap-6 text-[12px] text-sa-muted">
         <Legend color="bg-sa-green" label="Online" />
-        <Legend color="bg-sa-red" label="Störung" />
+        <Legend color="bg-sa-red" label={t("Störung", "Outage")} />
         <span className="flex items-center gap-2">
-          <span className="w-4 border-t-2 border-dashed border-sa-grey" /> Kein Signal
+          <span className="w-4 border-t-2 border-dashed border-sa-grey" /> {t("Kein Signal", "No signal")}
         </span>
-        {!detailed && <span>Anteil der Messungen {RANGES[range].bucketLabel}</span>}
+        {!detailed && <span>{t("Anteil der Messungen", "Share of readings")} {rangeBucketLabel(range, lang)}</span>}
       </div>
     </div>
   );
@@ -154,11 +157,17 @@ function Legend({ color, label }: { color: string; label: string }) {
 }
 
 function BucketTooltip({ bucket, detailed }: { bucket: Bucket; detailed: boolean }) {
+  const { lang, t } = useI18n();
   if (detailed) {
-    const text = bucket.state === "ok" ? "Test erfolgreich" : bucket.state === "fail" ? "Test fehlgeschlagen" : "Keine Messung";
+    const text =
+      bucket.state === "ok"
+        ? t("Test erfolgreich", "Test passed")
+        : bucket.state === "fail"
+          ? t("Test fehlgeschlagen", "Test failed")
+          : t("Keine Messung", "No reading");
     return (
       <>
-        {formatTime(bucket.start)} · {text}
+        {formatTime(bucket.start, lang)} · {text}
       </>
     );
   }
@@ -166,10 +175,10 @@ function BucketTooltip({ bucket, detailed }: { bucket: Bucket; detailed: boolean
   return (
     <>
       <span className="text-sa-muted">
-        {formatDay(bucket.start)} {formatTime(bucket.start)}–{formatTime(bucket.end)}
+        {formatDay(bucket.start, lang)} {formatTime(bucket.start, lang)}–{formatTime(bucket.end, lang)}
       </span>
       <span className="ml-2">
-        {bucket.ok} ok · <span className="text-sa-red">{bucket.failed} Fehler</span> · {missing} fehlend
+        {bucket.ok} ok · <span className="text-sa-red">{bucket.failed} {t("Fehler", "failed")}</span> · {missing} {t("fehlend", "missing")}
       </span>
     </>
   );

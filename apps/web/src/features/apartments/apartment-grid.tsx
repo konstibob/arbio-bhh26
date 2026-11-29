@@ -1,5 +1,6 @@
+import { cityLabel } from "@/domain/i18n";
 import type { ListFilters, ListOrigin } from "@/domain/search";
-import type { ApartmentView } from "@/domain/store";
+import { useI18n, type ApartmentView } from "@/domain/store";
 import { TONE_ORDER, needsAttention } from "@/features/apartments/condition";
 import { MonoLabel } from "@/ui/primitives";
 
@@ -15,8 +16,9 @@ export function ApartmentGrid({
   from: ListOrigin;
   filters: ListFilters;
 }) {
+  const { lang, t } = useI18n();
   if (apartments.length === 0) {
-    return <p className="py-16 text-center text-[14px] text-sa-muted">Keine Apartments für diese Filter.</p>;
+    return <p className="py-16 text-center text-[14px] text-sa-muted">{t("Keine Apartments für diese Filter.", "No apartments match these filters.")}</p>;
   }
 
   const byCity = new Map<string, Map<string, ApartmentView[]>>();
@@ -68,27 +70,27 @@ export function ApartmentGrid({
         >
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-[#d9d9d2] bg-[#e4e4de] px-5 py-3.5">
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-              <h2 className="text-[19px] font-semibold tracking-tight text-sa-ink">{city}</h2>
+              <h2 className="text-[19px] font-semibold tracking-tight text-sa-ink">{cityLabel(city, lang)}</h2>
               <MonoLabel>
                 {totalApartments} {totalApartments === 1 ? "Apartment" : "Apartments"}
                 {" · "}
-                {buildings.length} Gebäude
+                {buildings.length} {buildings.length === 1 ? t("Gebäude", "building") : t("Gebäude", "buildings")}
               </MonoLabel>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               {totalAttention > 0 && (
                 <span className="rounded-full bg-sa-red-soft px-2.5 py-0.5 text-[12px] font-medium text-[#c43d32]">
-                  {totalAttention} auffällig
+                  {totalAttention} {t("auffällig", totalAttention === 1 ? "issue" : "issues")}
                 </span>
               )}
               {totalOk > 0 && (
                 <span className="rounded-full bg-sa-green-soft px-2.5 py-0.5 text-[12px] font-medium text-[#248448]">
-                  {totalOk} ok
+                  {totalOk} {t("ok", "OK")}
                 </span>
               )}
               {totalPaused > 0 && (
                 <span className="rounded-full bg-white/75 px-2.5 py-0.5 text-[12px] font-medium text-sa-muted">
-                  {totalPaused} pausiert
+                  {totalPaused} {t("pausiert", "paused")}
                 </span>
               )}
             </div>
@@ -106,7 +108,9 @@ export function ApartmentGrid({
                     {list.length} {list.length === 1 ? "Apartment" : "Apartments"}
                   </span>
                   {attention > 0 && (
-                    <span className="text-[12px] font-medium text-sa-red">{attention} auffällig</span>
+                    <span className="text-[12px] font-medium text-sa-red">
+                      {attention} {t("auffällig", attention === 1 ? "issue" : "issues")}
+                    </span>
                   )}
                 </div>
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3">

@@ -27,16 +27,10 @@ import {
 import type { Apartment, GuestMessage, Measurement, Priority, Team, Ticket } from "@/domain/types";
 import { sensorHealth, type SensorHealth } from "@/features/devices/sensor-health";
 import { useWorkflowThresholds } from "@/features/workflows/thresholds";
+import { APP_LANG_KEY, readInitialLanguage, tx, type Language } from "@/domain/i18n";
 import { receivedBy } from "@/features/wlan/wlan";
 
-export type SpeechLanguage = "de" | "en";
-
-const SPEECH_LANG_KEY = "sensarbio:speech-lang";
-
-function readInitialSpeechLanguage(): SpeechLanguage {
-  if (typeof window === "undefined") return "de";
-  return window.localStorage.getItem(SPEECH_LANG_KEY) === "en" ? "en" : "de";
-}
+export type SpeechLanguage = Language;
 
 interface State {
   now: number;
@@ -119,28 +113,45 @@ function reducer(state: State, action: Action): State {
 const Ctx = createContext<{
   state: State;
   dispatch: (a: Action) => void;
+  language: Language;
+  setLanguage: (lang: Language) => void;
   speechLanguage: SpeechLanguage;
   setSpeechLanguage: (lang: SpeechLanguage) => void;
 } | null>(null);
 
 export function SensarbioProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
-  const [speechLanguage, setSpeechLanguageState] = useState<SpeechLanguage>(readInitialSpeechLanguage);
+  const [language, setLanguageState] = useState<Language>(readInitialLanguage);
 
   useEffect(() => {
     const id = setInterval(() => dispatch({ type: "tick", now: Date.now() }), 10_000);
     return () => clearInterval(id);
   }, []);
 
-  const setSpeechLanguage = (lang: SpeechLanguage) => {
-    setSpeechLanguageState(lang);
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = language;
+    }
+  }, [language]);
+
+  const setLanguage = (lang: Language) => {
+    setLanguageState(lang);
     if (typeof window !== "undefined") {
-      window.localStorage.setItem(SPEECH_LANG_KEY, lang);
+      window.localStorage.setItem(APP_LANG_KEY, lang);
     }
   };
 
   return (
-    <Ctx.Provider value={{ state, dispatch, speechLanguage, setSpeechLanguage }}>
+    <Ctx.Provider
+      value={{
+        state,
+        dispatch,
+        language,
+        setLanguage,
+        speechLanguage: language,
+        setSpeechLanguage: setLanguage,
+      }}
+    >
       {children}
     </Ctx.Provider>
   );
@@ -150,6 +161,15 @@ export function useSensarbio() {
   const ctx = useContext(Ctx);
   if (!ctx) throw new Error("useSensarbio outside SensarbioProvider");
   return ctx;
+}
+
+export function useI18n() {
+  const { language, setLanguage } = useSensarbio();
+  return {
+    lang: language,
+    setLanguage,
+    t: (de: string, en: string) => tx(language, de, en),
+  };
 }
 
 export interface ApartmentView extends Apartment {
@@ -163,16 +183,18 @@ export interface ApartmentView extends Apartment {
   live?: { now: number; sensors: LiveUnit["sensors"] };
 }
 
-const NO_DEVICE: Condition = {
-  status: "inaktiv",
-  tone: "idle",
-  label: "Kein Gerät",
-  detail: "Auf der Geräte-Seite ein Gerät zuordnen",
-};
+function noDeviceCondition(lang: Language): Condition {
+  return {
+    status: "inaktiv",
+    tone: "idle",
+    label: tx(lang, "Kein Gerät", "No device"),
+    detail: tx(lang, "Auf der Geräte-Seite ein Gerät zuordnen", "Assign a device on the Devices page"),
+  };
+}
 
 /** Demo-Apartments plus in der App angelegte; mit zugeordnetem Gerät zählen dessen echte Messungen. */
 export function useApartments(): ApartmentView[] {
-  const { state } = useSensarbio();
+  const { state, language } = useSensarbio();
   const { now: realNow, units, live, sensors } = useLiveData();
   const thresholds = useWorkflowThresholds();
   return useMemo(() => {
@@ -181,7 +203,7 @@ export function useApartments(): ApartmentView[] {
       const a = liveUnit ? { ...base, monitoringActive: true } : base;
       const now = liveUnit ? realNow : state.now;
       const measurements: Measurement[] = liveUnit ? toMeasurements(liveUnit) : receivedBy(measurementsFor(a.id), now);
-      const condition = createdInApp && !liveUnit ? NO_DEVICE : describeCondition(a, measurements, now, thresholds.heartbeatTimeoutMs);
+      const condition = createdInApp && !liveUnit ? noDeviceCondition(language) : describeCondition(a, measurements, now, thresholds.heartbeatTimeoutMs, language);
       const assigned = (sensors ?? []).filter(s => s.unitExternalId === a.id);
       const sending = !["inaktiv", "kein_signal"].includes(condition.status);
       const demoHealth: SensorHealth = {
@@ -204,5 +226,5 @@ export function useApartments(): ApartmentView[] {
       ...APARTMENTS.map((a) => view(a, false)),
       ...created.map((u) => view(appApartment(u, live.get(u.externalId)), true)),
     ];
-  }, [state.now, state.tickets, realNow, units, live, sensors, thresholds]);
+  }, [state.now, state.tickets, language, realNow, units, live, sensors, thresholds]);
 }

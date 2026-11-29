@@ -1,5 +1,6 @@
+import { cityLabel } from "@/domain/i18n";
 import type { ConditionFilter, ListFilters } from "@/domain/search";
-import type { ApartmentView } from "@/domain/store";
+import { useI18n, type ApartmentView } from "@/domain/store";
 import type { City } from "@/domain/types";
 import { matchesConditionFilter } from "@/features/apartments/condition";
 import { Segmented } from "@/ui/primitives";
@@ -17,14 +18,15 @@ export function ApartmentFilters({
   onChange: (next: ListFilters) => void;
   withCondition?: boolean;
 }) {
+  const { lang, t } = useI18n();
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Segmented
         value={filters.city ?? "alle"}
         options={[
-          { value: "alle", label: "Alle Städte" },
-          { value: "Berlin", label: "Berlin" },
-          { value: "Wien", label: "Wien" },
+          { value: "alle", label: t("Alle Städte", "All cities") },
+          { value: "Berlin", label: cityLabel("Berlin", lang) },
+          { value: "Wien", label: cityLabel("Wien", lang) },
         ]}
         onChange={(v) => onChange({ ...filters, city: v === "alle" ? undefined : (v as City) })}
       />
@@ -32,10 +34,10 @@ export function ApartmentFilters({
         <Segmented
           value={filters.zustand ?? "alle"}
           options={[
-            { value: "alle", label: "Alle" },
-            { value: "stoerung", label: "Auffällig" },
-            { value: "ok", label: "Ok" },
-            { value: "pausiert", label: "Pausiert" },
+            { value: "alle", label: t("Alle", "All") },
+            { value: "stoerung", label: t("Auffällig", "Issues") },
+            { value: "ok", label: t("Ok", "OK") },
+            { value: "pausiert", label: t("Pausiert", "Paused") },
           ]}
           onChange={(v) => onChange({ ...filters, zustand: v === "alle" ? undefined : (v as ConditionFilter) })}
         />

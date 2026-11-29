@@ -1,6 +1,8 @@
 import { cn } from "@my-better-t-app/ui/lib/utils";
 
+import { cityLabel } from "@/domain/i18n";
 import type { UnitRow } from "@/domain/live";
+import { useI18n } from "@/domain/store";
 
 /** Wohnungsauswahl, gruppiert nach Stadt und Gebäude. Leerer Wert = keine Wohnung. */
 export function UnitSelect({
@@ -16,9 +18,10 @@ export function UnitSelect({
   disabled?: boolean;
   className?: string;
 }) {
+  const { lang, t } = useI18n();
   const groups = new Map<string, UnitRow[]>();
   for (const u of units ?? []) {
-    const key = `${u.city} · ${u.building}`;
+    const key = `${cityLabel(u.city, lang)} · ${u.building}`;
     groups.set(key, [...(groups.get(key) ?? []), u]);
   }
   return (
@@ -31,7 +34,7 @@ export function UnitSelect({
         className,
       )}
     >
-      <option value="">Keine Wohnung</option>
+      <option value="">{t("Keine Wohnung", "No apartment")}</option>
       {[...groups].map(([label, list]) => (
         <optgroup key={label} label={label}>
           {list.map((u) => (

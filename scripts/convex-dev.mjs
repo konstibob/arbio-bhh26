@@ -20,35 +20,91 @@ function canonical(path) {
   }
 }
 
-function findWorktreeBackendProcess() {
+function listProcesses() {
+  const table = new Map();
   try {
-    const output = execFileSync("ps", ["-eo", "pid=,ppid=,args="], { encoding: "utf8" });
-    const dbNeedle = join(canonical(backendDir), ".convex/local/default/convex_local_backend.sqlite3");
-    const rawDbNeedle = join(backendDir, ".convex/local/default/convex_local_backend.sqlite3");
+    const output = execFileSync("ps", ["-eo", "pid=,ppid=,pgid=,args="], { encoding: "utf8" });
     for (const line of output.split("\n")) {
-      const match = line.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);
+      const match = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/);
       if (!match) continue;
-      const [, pidStr, ppidStr, args] = match;
-      if (!args.includes("convex-local-backend")) continue;
-      if (!args.includes(dbNeedle) && !args.includes(rawDbNeedle)) continue;
-      const portMatch = args.match(/--port\s+(\d+)/);
-      return {
-        pid: Number(pidStr),
-        ppid: Number(ppidStr),
-        port: portMatch ? Number(portMatch[1]) : undefined,
-      };
+      const pid = Number(match[1]);
+      table.set(pid, {
+        pid,
+        ppid: Number(match[2]),
+        pgid: Number(match[3]),
+        args: match[4],
+      });
     }
   } catch {
     // Ignore on platforms without `ps`.
+  }
+  return table;
+}
+
+function isDevWrapperProcess(args) {
+  return (
+    args.includes("convex-local-backend") ||
+    args.includes("convex-dev.mjs") ||
+    args.includes("convex dev") ||
+    args.includes("turbo") ||
+    args.includes("bun run dev") ||
+    args.includes("sync-env.mjs")
+  );
+}
+
+function findWorktreeBackendProcess() {
+  const table = listProcesses();
+  const dbNeedle = join(canonical(backendDir), ".convex/local/default/convex_local_backend.sqlite3");
+  const rawDbNeedle = join(backendDir, ".convex/local/default/convex_local_backend.sqlite3");
+
+  for (const proc of table.values()) {
+    if (!proc.args.includes("convex-local-backend")) continue;
+    if (!proc.args.includes(dbNeedle) && !proc.args.includes(rawDbNeedle)) continue;
+
+    // Prüfe die gesamte Elternkette: Wenn `turbo` oder `convex` selbst bei PID 1 hängt,
+    // ist der gesamte Dev-Teilbaum verwaist (z. B. nach hartem Schließen eines Terminals).
+    const orphanChain = [];
+    let orphaned = false;
+    let cur = proc;
+    const seen = new Set();
+    while (cur && cur.pid > 1 && !seen.has(cur.pid)) {
+      seen.add(cur.pid);
+      if (isDevWrapperProcess(cur.args)) orphanChain.push(cur);
+      if (cur.ppid === 1) {
+        orphaned = isDevWrapperProcess(cur.args);
+        break;
+      }
+      cur = table.get(cur.ppid);
+    }
+
+    const portMatch = proc.args.match(/--port\s+(\d+)/);
+    return {
+      pid: proc.pid,
+      ppid: proc.ppid,
+      pgid: proc.pgid,
+      port: portMatch ? Number(portMatch[1]) : undefined,
+      orphaned,
+      orphanChain,
+    };
   }
   return null;
 }
 
 async function stopOrphanedBackend(proc) {
-  try {
-    process.kill(proc.pid, "SIGTERM");
-  } catch {
-    return true;
+  const pgids = new Set(proc.orphanChain.map((p) => p.pgid).filter((g) => g > 1 && g !== process.pid));
+  for (const pgid of pgids) {
+    try {
+      process.kill(-pgid, "SIGTERM");
+    } catch {
+      // Ignore if process group already exited.
+    }
+  }
+  for (const p of proc.orphanChain) {
+    try {
+      process.kill(p.pid, "SIGTERM");
+    } catch {
+      // Ignore if already exited.
+    }
   }
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
@@ -86,7 +142,7 @@ function syncLocalConfigPorts(ports) {
 
 const existingBackend = findWorktreeBackendProcess();
 if (existingBackend) {
-  if (existingBackend.ppid === 1) {
+  if (existingBackend.orphaned) {
     const stopped = await stopOrphanedBackend(existingBackend);
     if (!stopped) {
       console.error(

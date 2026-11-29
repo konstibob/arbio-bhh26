@@ -2,19 +2,27 @@ import { useId, useState } from "react";
 import { Thermometer } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@my-better-t-app/ui/components/tooltip";
 import { cn } from "@my-better-t-app/ui/lib/utils";
+import { formatCompactTemp } from "@/domain/format";
+import type { Language } from "@/domain/i18n";
+import { useI18n } from "@/domain/store";
 import { humidityDrops, temperatureBand, type SensorHealth, type Wifi } from "./sensor-health";
 import { useRequestReading } from "./request-reading";
 import { useWorkflowThresholds } from "@/features/workflows/thresholds";
 
-const wifiText = { good: "WLAN gut", weak: "WLAN schwach", off: "Kein WLAN", unknown: "WLAN unbekannt" };
-const wifiShort = { good: "Gut", weak: "Schwach", off: "Aus", unknown: "–" };
+const wifiText: Record<Language, Record<Wifi, string>> = {
+  de: { good: "WLAN gut", weak: "WLAN schwach", off: "Kein WLAN", unknown: "WLAN unbekannt" },
+  en: { good: "Wi-Fi good", weak: "Wi-Fi weak", off: "No Wi-Fi", unknown: "Wi-Fi unknown" },
+};
+const wifiShort: Record<Language, Record<Wifi, string>> = {
+  de: { good: "Gut", weak: "Schwach", off: "Aus", unknown: "–" },
+  en: { good: "Good", weak: "Weak", off: "Off", unknown: "–" },
+};
 const wifiChipClass = {
   good: "bg-sa-green-soft text-[#248448]",
   weak: "bg-sa-amber-soft text-[#9c7106]",
   off: "bg-sa-red-soft text-[#c94c40]",
   unknown: "bg-sa-bg font-normal text-sa-muted",
 };
-const degrees = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
 
 function WifiSymbol({ state }: { state: Wifi }) {
   const mask = useId();
@@ -53,8 +61,9 @@ function HumidityIcon({ drops }: { drops: 0 | 1 | 2 | 3 }) {
 }
 
 export function SensorIndicator({ sending, className }: { sending: boolean; className?: string }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const label = sending ? "Sensor sendet" : "Sensor sendet nicht";
+  const label = sending ? t("Sensor sendet", "Sensor online") : t("Sensor sendet nicht", "Sensor offline");
   return <Tooltip open={open} onOpenChange={setOpen}>
     <TooltipTrigger type="button" aria-label={label} delay={180} closeOnClick={false} onClick={() => setOpen(true)}
       className={cn("relative z-10 inline-grid size-5 shrink-0 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-1", className)}>
@@ -81,9 +90,16 @@ export function SensorRefreshButton({
   size?: "sm" | "md";
   className?: string;
 }) {
+  const { t } = useI18n();
   const { request, busy } = useRequestReading();
   const canRequest = !!hardwareId && import.meta.env.DEV;
-  const refreshTitle = canRequest ? "Sensordaten jetzt anfragen" : demo ? "Automatische Überwachung aktiv" : hardwareId ? "Direktabruf im lokalen Dashboard" : "Kein abrufbarer WLAN-Sensor";
+  const refreshTitle = canRequest
+    ? t("Sensordaten jetzt anfragen", "Poll sensor data now")
+    : demo
+      ? t("Automatische Überwachung aktiv", "Automatic monitoring active")
+      : hardwareId
+        ? t("Direktabruf im lokalen Dashboard", "Direct polling in local dashboard")
+        : t("Kein abrufbarer WLAN-Sensor", "No pollable Wi-Fi sensor");
   const refreshGlyph = <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor"
     strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className={cn(size === "sm" ? "size-3" : "size-3.5", busy && "motion-safe:animate-spin")}>
     <path d="M3.4 7.7a7 7 0 0 1 12-2.1l1.2 1.5m0-4v4h-4M16.6 12.3a7 7 0 0 1-12 2.1l-1.2-1.5m0 4v-4h4" />
@@ -118,10 +134,16 @@ export function SensorStatus({
   showIndicator?: boolean;
   showRefresh?: boolean;
 }) {
+  const { lang, t } = useI18n();
   const thresholds = useWorkflowThresholds();
-  const wifiTitle = wifiText[h.wifi] + (h.rssi === undefined ? "" : ` · ${h.rssi} dBm`);
+  const wifiTitle = wifiText[lang][h.wifi] + (h.rssi === undefined ? "" : ` · ${h.rssi} dBm`);
   const drops = h.humidity === undefined ? 0 : humidityDrops(h.humidity, thresholds);
-  const humidityTitle = drops === 3 ? "Schimmelgefahr bei anhaltend hoher Luftfeuchtigkeit" : drops === 2 ? "Erhöhte Luftfeuchtigkeit" : "Luftfeuchtigkeit";
+  const humidityTitle =
+    drops === 3
+      ? t("Schimmelgefahr bei anhaltend hoher Luftfeuchtigkeit", "Mold risk from sustained high humidity")
+      : drops === 2
+        ? t("Erhöhte Luftfeuchtigkeit", "Elevated humidity")
+        : t("Luftfeuchtigkeit", "Humidity");
   const band = h.temperature === undefined ? undefined : temperatureBand(h.temperature, thresholds);
   const chipBase = "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12.5px] font-medium leading-tight whitespace-nowrap";
 
@@ -129,9 +151,9 @@ export function SensorStatus({
     {showIndicator && <SensorIndicator sending={h.sending} className="mr-0.5" />}
     <span role="img" aria-label={wifiTitle} title={wifiTitle} className={cn(chipBase, wifiChipClass[h.wifi])}>
       <WifiSymbol state={h.wifi} />
-      <span>{wifiShort[h.wifi]}</span>
+      <span>{wifiShort[lang][h.wifi]}</span>
     </span>
-    <span title="Temperatur" className={cn(
+    <span title={t("Temperatur", "Temperature")} className={cn(
       chipBase,
       !band && "bg-sa-bg font-normal text-sa-muted",
       band === "normal" && "bg-sa-bg text-sa-ink",
@@ -140,7 +162,7 @@ export function SensorStatus({
       band === "cold-alert" && "motion-safe:animate-pulse",
     )}>
       <Thermometer aria-hidden="true" className="size-[13px] shrink-0 opacity-65" />
-      <span>{h.temperature === undefined ? "–" : degrees.format(h.temperature)} °C</span>
+      <span>{h.temperature === undefined ? "–" : formatCompactTemp(h.temperature, lang)} °C</span>
     </span>
     <span role="img" aria-label={`${humidityTitle} · ${h.humidity ?? "–"} %`} title={humidityTitle}
       className={cn(

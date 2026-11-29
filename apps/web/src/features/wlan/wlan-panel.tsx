@@ -1,6 +1,8 @@
 import { Download } from "lucide-react";
 import { useMemo } from "react";
 
+import { rangeLabel } from "@/domain/i18n";
+import { useI18n } from "@/domain/store";
 import type { Apartment, Measurement } from "@/domain/types";
 import { Button, Card, Segmented } from "@/ui/primitives";
 
@@ -28,6 +30,7 @@ export function WlanPanel({
   highlightIds: string[];
   onChange: (patch: { range?: RangeKey; view?: WlanView }) => void;
 }) {
+  const { lang, t } = useI18n();
   const inRange = useMemo(() => measurements.filter((m) => m.measuredAt > now - RANGES[range].span), [measurements, range, now]);
   const outages = useMemo(() => countOutages(bucketize(measurements, now, range)), [measurements, range, now]);
 
@@ -44,9 +47,9 @@ export function WlanPanel({
     <Card className="p-6">
       <div className="flex flex-wrap items-center gap-3">
         <div>
-          <div className="text-[15px]">WLAN-Verlauf</div>
+          <div className="text-[15px]">{t("WLAN-Verlauf", "Wi-Fi history")}</div>
           <div className="text-[12px] text-sa-muted">
-            {outages} {outages === 1 ? "Störung" : "Störungen"} in {RANGES[range].label}
+            {outages} {outages === 1 ? t("Störung", "outage") : t("Störungen", "outages")} {t("in", "in")} {rangeLabel(range, lang)}
           </div>
         </div>
 
@@ -54,14 +57,14 @@ export function WlanPanel({
           <Segmented
             value={view}
             options={[
-              { value: "verlauf", label: "Verlauf" },
-              { value: "messwerte", label: "Messwerte" },
+              { value: "verlauf", label: t("Verlauf", "Chart") },
+              { value: "messwerte", label: t("Messwerte", "Readings") },
             ]}
             onChange={(v) => onChange({ view: v })}
           />
           <Segmented
             value={range}
-            options={(Object.keys(RANGES) as RangeKey[]).map((k) => ({ value: k, label: RANGES[k].label }))}
+            options={(Object.keys(RANGES) as RangeKey[]).map((k) => ({ value: k, label: rangeLabel(k, lang) }))}
             onChange={(v) => onChange({ range: v })}
           />
           <Button variant="ghost" className="px-3 py-1" onClick={downloadCsv}>
