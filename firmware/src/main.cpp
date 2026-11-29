@@ -11,12 +11,15 @@
 namespace {
 constexpr uint8_t dhtPin = 20;
 constexpr uint32_t samplePeriodMs = 60000;
+constexpr uint32_t stationRetryMs = 30000;
+constexpr unsigned long setupRetrySeconds = 120;
 constexpr size_t probeSize = 32768;
 extern const char dashboard[] asm("_binary_bench_dashboard_html_start");
 
 DHT dht(dhtPin, DHT11);
 WebServer server(80);
 uint32_t lastSampleMs;
+uint32_t lastStationAttemptMs;
 float humidity = NAN;
 float temperature = NAN;
 
@@ -106,11 +109,18 @@ void setup() {
   setupWifi.setSaveConnectTimeout(15);
   setupWifi.setWiFiAPChannel(6);
   setupWifi.setAPCallback(configureSetupRadio);
+  if (setupWifi.getWiFiIsSaved()) {
+    setupWifi.setConfigPortalTimeout(setupRetrySeconds);
+    setupWifi.setAPClientCheck(true);
+  }
   if (!setupWifi.autoConnect(apName, apPassword.c_str())) {
     ESP.restart();
     return;
   }
+  // Stay associated and reachable for dashboard requests while the radio naps.
+  WiFi.setSleep(WIFI_PS_MIN_MODEM);
   WiFi.setAutoReconnect(true);
+  lastStationAttemptMs = millis();
   startSensorIdentity();
   sample();
   server.on("/", HTTP_GET, [] { server.send_P(200, "text/html; charset=utf-8", dashboard); });
@@ -134,6 +144,14 @@ void setup() {
 }
 
 void loop() {
+  const uint32_t now = millis();
+  if (WiFi.status() == WL_CONNECTED) {
+    lastStationAttemptMs = now;
+  } else if (now - lastStationAttemptMs >= stationRetryMs) {
+    // Some disconnect reasons leave the Arduino driver idle until another connect request.
+    lastStationAttemptMs = now;
+    esp_wifi_connect();
+  }
   if (millis() - lastSampleMs >= samplePeriodMs) sample();
   server.handleClient();
   delay(2);

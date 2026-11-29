@@ -29,6 +29,7 @@ const char* const offsetHeader = "X-Arbio-Temperature-Offset-C";
 struct Sample {
   int64_t bootSeconds;
   time_t measuredAt;
+  bool internetKnown;
   bool internetOk;
   float temperature, humidity;
   int rssi;
@@ -86,11 +87,15 @@ bool probe(uint32_t& elapsed) {
   if (!beginRequest(http, transport, "/device/probe")) return false;
   const char* headers[] = {"X-Arbio-Probe"};
   http.collectHeaders(headers, 1);
+  // Keep the timed download comparable to earlier tests with the radio fully awake.
+  const auto idleMode = WiFi.getSleep();
+  WiFi.setSleep(WIFI_PS_NONE);
   const uint32_t started = millis();
   ByteCounter sink;
   const bool ok = http.GET() == 200 && http.header("X-Arbio-Probe") == "wifi-v1" &&
                   http.writeToStream(&sink) == static_cast<int>(probeBytes);
   elapsed = millis() - started;
+  WiFi.setSleep(idleMode);
   return ok;
 }
 
@@ -103,7 +108,8 @@ void record(bool online, time_t now) {
   s.temperature = temp;
   s.humidity = rh;
   portEXIT_CRITICAL(&climateLock);
-  s.internetOk = online && probe(s.elapsedMs);
+  s.internetKnown = !online || now > 0;
+  s.internetOk = online && s.internetKnown && probe(s.elapsedMs);
   if (count == capacity) {
     memmove(queue, queue + 1, (capacity - 1) * sizeof(Sample));
     --count;
@@ -119,7 +125,7 @@ void upload(time_t now) {
     if (i) body += ',';
     body += "{\"measuredAt\":";
     body += static_cast<uint32_t>(s.measuredAt > 0 ? s.measuredAt : now - (currentBootSeconds - s.bootSeconds));
-    body += s.internetOk ? ",\"internetOk\":true" : ",\"internetOk\":false";
+    if (s.internetKnown) body += s.internetOk ? ",\"internetOk\":true" : ",\"internetOk\":false";
     if (isfinite(s.temperature)) body += ",\"temperatureC\":" + String(s.temperature, 1);
     if (isfinite(s.humidity)) body += ",\"humidityPct\":" + String(s.humidity, 1);
     if (s.rssi) body += ",\"rssi\":" + String(s.rssi);
@@ -160,7 +166,9 @@ void report(void*) {
     const bool online = WiFi.status() == WL_CONNECTED;
     const time_t now = time(nullptr);
     const bool synced = now >= 1700000000;
-    if ((!online || synced) && (first || millis() - last >= intervalMs)) {
+    // A verified HTTPS probe needs wall time. Keep climate data while NTP is pending.
+    const bool firstTimedProbe = online && synced && count && !queue[count - 1].internetKnown;
+    if (first || firstTimedProbe || millis() - last >= intervalMs) {
       last = millis();
       first = false;
       record(online, synced ? now : 0);
